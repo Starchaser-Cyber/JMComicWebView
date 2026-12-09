@@ -1,0 +1,21 @@
+{
+  "versionCode": 22,
+  "versionName": "2.2.0",
+  "apkUrl": "https://raw.githubusercontent.com/Starchaser-Cyber/JMComicWebView/main/app-release.apk",
+  "sha256": "",
+  "changelog": [
+    "首次公开发布",
+    "无广告、轻量化第三方客户端"
+  ],
+  "announcement": {
+    "title": "欢迎使用 JMComic+",
+    "content": "这是禁漫天堂的第三方安卓客户端，无广告、轻量化。内容版权归原站与作者所有。",
+    "link": ""
+  },
+  "promo": {
+    "enabled": false,
+    "title": "",
+    "content": "",
+    "link": ""
+  }
+}
