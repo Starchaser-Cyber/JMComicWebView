@@ -1,11 +1,11 @@
 {
   "versionCode": 22,
   "versionName": "2.2.0",
-  "apkUrl": "https://raw.githubusercontent.com/Starchaser-Cyber/JMComicWebView/main/app-release.apk",
-  "sha256": "",
+  "apkUrl": "https://github.com/Starchaser-Cyber/JMComicWebView/releases/download/v2.2.0-test/app-test.apk",
+  "sha256": "9a19ebba5205b2aa9b4450362c18ee57c59765b09b1c87f49b9521f8374962cb",
   "changelog": [
-    "首次公开发布",
-    "无广告、轻量化第三方客户端"
+    "真实更新链路测试包",
+    "下载后校验 SHA-256 再安装"
   ],
   "announcement": {
     "title": "欢迎使用 JMComic+",
