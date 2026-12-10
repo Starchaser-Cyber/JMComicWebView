@@ -1,15 +1,9 @@
 {
   "versionCode": 22,
   "versionName": "2.2.0",
-  "apkUrl": "https://github.com/Starchaser-Cyber/JMComicWebView/releases/download/v2.2.0-test/JMComic%2B-v2.2.0-release.apk",
-  "sha256": "de51f27a7c262b7756b3bd4846f91c066838db2dcb34d3413a74bd44df03bdce",
-  "changelog": [
-    "无广告、轻量化第三方客户端",
-    "分类三列网格与筛选折叠",
-    "多级缓存与断网回看",
-    "自动更新与通知中心",
-    "图片分块还原防 OOM"
-  ],
+  "apkUrl": "",
+  "sha256": "",
+  "changelog": [],
   "announcement": {
     "title": "欢迎使用 JMComic+",
     "content": "这是禁漫天堂的第三方安卓客户端，无广告、轻量化。内容版权归原站与作者所有。",
