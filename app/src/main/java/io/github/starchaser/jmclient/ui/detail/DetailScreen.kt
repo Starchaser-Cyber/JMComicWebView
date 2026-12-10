@@ -1,0 +1,544 @@
+package io.github.starchaser.jmclient.ui.detail
+
+import io.github.starchaser.jmclient.ui.component.JmCover
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import io.github.starchaser.jmclient.data.model.AlbumDetail
+import io.github.starchaser.jmclient.data.model.AppError
+import io.github.starchaser.jmclient.data.model.Chapter
+import io.github.starchaser.jmclient.data.repo.JmRepository
+import io.github.starchaser.jmclient.data.repo.RepoException
+import io.github.starchaser.jmclient.data.store.LocalStore
+import io.github.starchaser.jmclient.ui.component.AlbumCard
+import io.github.starchaser.jmclient.ui.component.EmptyBox
+import io.github.starchaser.jmclient.ui.component.ErrorBox
+import io.github.starchaser.jmclient.ui.component.LoadingBox
+import io.github.starchaser.jmclient.ui.theme.LocalStatusColors
+import io.github.starchaser.jmclient.ui.vm.DetailViewModel
+import io.github.starchaser.jmclient.ui.vm.VmFactory
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DetailScreen(
+    albumId: String,
+    fallbackTitle: String?,
+    repo: JmRepository,
+    store: LocalStore,
+    onBack: () -> Unit,
+    onRead: (Chapter) -> Unit,
+    onOpenAlbum: (String, String) -> Unit,
+    onOpenWeb: () -> Unit,
+    onOpenComments: () -> Unit = {},
+) {
+    // 详情走 ViewModel：返回再进来直接命中缓存，不重新拉
+    val vm: DetailViewModel = viewModel(
+        key = "detail_$albumId",
+        factory = VmFactory { DetailViewModel(repo, albumId) },
+    )
+    val st by vm.state.collectAsState()
+    val detail = st.detail
+    val loading = st.loading
+    val error = st.error
+    var fav by remember(albumId) { mutableStateOf(store.isFavorite(albumId)) }
+    val scope = rememberCoroutineScope()
+
+    // 首次拿到详情时记一次浏览历史（缓存命中也会走，不重复记）
+    LaunchedEffect(detail?.album?.id) {
+        val a = detail?.album ?: return@LaunchedEffect
+        fav = store.isFavorite(a.id)
+        store.recordHistory(a)
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                windowInsets = WindowInsets(0, 0, 0, 0),
+                title = {
+                    Text(
+                        detail?.album?.title ?: fallbackTitle ?: "详情",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                },
+                actions = {
+                    IconButton(
+                        onClick = {
+                            val a = detail?.album ?: return@IconButton
+                            fav = store.toggleFavorite(a)
+                        }
+                    ) {
+                        Icon(
+                            if (fav) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                            contentDescription = if (fav) "取消收藏" else "收藏",
+                            tint = if (fav) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                ),
+            )
+        },
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) { pad ->
+        Box(Modifier.padding(pad).fillMaxSize()) {
+            when {
+                loading -> LoadingBox()
+                error != null -> ErrorBox(error = error!!, onRetry = { vm.load(force = true) }, onOpenWeb = onOpenWeb)
+                detail == null -> EmptyBox()
+                else -> DetailContent(
+                    detail = detail!!,
+                    onRead = onRead,
+                    onOpenAlbum = onOpenAlbum,
+                    onOpenComments = onOpenComments,
+                    lastChapter = store.progress(albumId),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailContent(
+    detail: AlbumDetail,
+    lastChapter: Triple<String, String, Int>?,
+    onRead: (Chapter) -> Unit,
+    onOpenAlbum: (String, String) -> Unit,
+    onOpenComments: () -> Unit,
+) {
+    val album = detail.album
+    // 三个标签页：介绍 / 目录 / 评论。目录是默认页，
+    // 因为绝大多数人点进来就是要选话看。
+    var tab by remember { mutableIntStateOf(1) }
+
+    LazyColumn(contentPadding = PaddingValues(bottom = 28.dp)) {
+        // ── Hero：模糊封面铺底 + 标题叠在图上 ──
+        item {
+            Box(Modifier.fillMaxWidth().height(300.dp).clipToBounds()) {
+                JmCover(
+                    url = album.cover,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                // 自下而上的暗化渐变：保证叠在图上的白字可读
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.verticalGradient(
+                            0f to Color.Black.copy(alpha = 0.15f),
+                            0.45f to Color.Black.copy(alpha = 0.35f),
+                            1f to Color.Black.copy(alpha = 0.85f),
+                        )
+                    )
+                )
+                Column(
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(horizontal = 20.dp, vertical = 18.dp),
+                ) {
+                    Text(
+                        album.title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        listOfNotNull(album.author, "${album.chapterCount} 话").joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.82f),
+                    )
+                }
+            }
+        }
+
+        // ── 全宽琥珀主按钮 ──
+        item {
+            val target = when {
+                lastChapter != null -> detail.chapters.firstOrNull { it.id == lastChapter.first }
+                else -> null
+            } ?: detail.chapters.firstOrNull()
+            Button(
+                onClick = { target?.let(onRead) },
+                enabled = target != null,
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                ),
+                contentPadding = PaddingValues(vertical = 15.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 16.dp),
+            ) {
+                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (lastChapter != null) "继续阅读 第 ${target?.index ?: 1} 话" else "开始阅读",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        // ── 三个标签页 ──
+        item {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
+            ) {
+                listOf("漫畫介紹", "目錄", "評論").forEachIndexed { i, label ->
+                    val selected = tab == i
+                    Column(
+                        Modifier
+                            .clickable { tab = i }
+                            .padding(vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                            color = if (selected) MaterialTheme.colorScheme.onSurface
+                            else LocalStatusColors.current.textTertiary,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Box(
+                            Modifier
+                                .width(28.dp)
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(
+                                    if (selected) MaterialTheme.colorScheme.primary
+                                    else Color.Transparent
+                                )
+                        )
+                    }
+                }
+            }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(LocalStatusColors.current.hairline)
+            )
+        }
+
+        when (tab) {
+            // ── 介绍：统计 + 車號 + 简介 ──
+            0 -> {
+                item {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 18.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                    ) {
+                        StatCell("${album.likes}", "喜歡")
+                        StatCell("${album.chapterCount}", "話數")
+                        StatCell("${detail.chapters.size}", "章節")
+                        StatCell(album.author ?: "-", "作者")
+                        StatCell("${detail.recommend.size}", "推薦")
+                        StatCell(if (album.isLiked) "已讚" else "未讚", "狀態")
+                    }
+                }
+                item {
+                    Column(Modifier.padding(horizontal = 16.dp)) {
+                        Text(
+                            "車號",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        SelectableText(album.id, LocalStatusColors.current.accentInk)
+                        Spacer(Modifier.height(20.dp))
+                        Text(
+                            "简介",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        // 站点在无简介时会填占位词「詳情」/「详情」，不是真内容
+                        val desc = album.description
+                            ?.trim()
+                            ?.takeIf { it.isNotBlank() && it != "詳情" && it != "详情" }
+                            ?: "作者没有写简介。"
+                        Text(
+                            desc,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(16.dp))
+                    }
+                }
+                if (album.tags.isNotEmpty()) {
+                    item {
+                        FlowTags(album.tags, onOpenAlbum)
+                        Spacer(Modifier.height(16.dp))
+                    }
+                }
+            }
+
+            // ── 目录：两列章节网格 ──
+            1 -> {
+                item {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "章节 ${detail.chapters.size}",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            "两列",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = LocalStatusColors.current.accentInk,
+                        )
+                    }
+                }
+                if (detail.chapters.isEmpty()) {
+                    item { EmptyBox("暂无章节，可能已下架", Modifier.height(120.dp)) }
+                } else {
+                    item {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(3),
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.height((((detail.chapters.size + 1) / 2) * 54 + 8).dp),
+                            userScrollEnabled = false,
+                        ) {
+                            items(detail.chapters, key = { it.id }) { c ->
+                                val isLast = lastChapter?.first == c.id
+                                Surface(
+                                    onClick = { onRead(c) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (isLast) MaterialTheme.colorScheme.primaryContainer
+                                    else MaterialTheme.colorScheme.surfaceContainerLow,
+                                ) {
+                                    Row(
+                                        Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            c.name,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            color = if (isLast) MaterialTheme.colorScheme.onPrimaryContainer
+                                            else MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ── 评论：入口卡片，点进去看全部 ──
+            2 -> {
+                item {
+                    Surface(
+                        onClick = onOpenComments,
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 16.dp),
+                    ) {
+                        Row(
+                            Modifier.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                Icons.Default.Menu,
+                                contentDescription = null,
+                                tint = LocalStatusColors.current.accentInk,
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                "查看全部评论",
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                ">",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = LocalStatusColors.current.textTertiary,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // ── 相关推荐（任何标签页下都显示）──
+        if (detail.recommend.isNotEmpty()) {
+            item {
+                Text(
+                    "相关推荐",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                )
+            }
+            item {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(3),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.height((((detail.recommend.size + 2) / 3) * 244).dp),
+                    userScrollEnabled = false,
+                ) {
+                    items(detail.recommend, key = { it.id }) { a ->
+                        AlbumCard(album = a, onClick = { onOpenAlbum(a.id, a.title) })
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 六项统计里的一格：数值在上，标签在下。 */
+@Composable
+private fun StatCell(value: String, label: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            value,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = LocalStatusColors.current.textTertiary,
+        )
+    }
+}
+
+/** 可长按复制的車號。 */
+@Composable
+private fun SelectableText(text: String, color: androidx.compose.ui.graphics.Color) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = color,
+        modifier = Modifier
+            .background(
+                MaterialTheme.colorScheme.surfaceContainerLow,
+                RoundedCornerShape(8.dp),
+            )
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    )
+}
+
+/** 标签横排，超出时横向滚动。 */
+@Composable
+private fun FlowTags(tags: List<String>, onOpenAlbum: (String, String) -> Unit) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(tags) { t ->
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+            ) {
+                Text(
+                    t,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
+        }
+    }
+}

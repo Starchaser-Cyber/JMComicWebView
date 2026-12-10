@@ -1,0 +1,10 @@
+# 复制成 local.properties 后按你的环境填写。
+# Windows 路径必须用正斜杠，且文件不能带 BOM，否则 Gradle 解析失败。
+sdk.dir=/你的/Android/Sdk
+
+# 可选：release 签名（不填则回退到 debug 签名并打印警告）
+# 也可以改用环境变量 JM_KEYSTORE / JM_KEYSTORE_PASS / JM_KEY_ALIAS / JM_KEY_PASS
+#jm.keystore=/路径/jm-release.jks
+#jm.keystore.pass=
+#jm.key.alias=jmclient
+#jm.key.pass=

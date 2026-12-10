@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  JMComic+ 自适应图标前景层。
+  色值取自 ui/theme/Color.kt：琥珀 #F7B319 / 近黑 #0E0E0D。
+  方印 26..82dp 和 JM 字形都收在中心 66dp 安全区（21..87dp）内，
+  方形、圆形、水滴各种遮罩下都不会被裁掉边角。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#F7B319"
+        android:pathData="M26.0,26.0 L82.0,26.0 A5.0,5.0 0 0 1 82.0,82.0 L26.0,82.0 A5.0,5.0 0 0 1 26.0,26.0 Z" />
+    <path
+        android:strokeColor="#0E0E0D"
+        android:strokeWidth="6.57"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M 47.24,37.38 L 47.24,57.47 C 47.24,65.5 43.23,70.62 37.38,70.62 C 35.56,70.62 34.1,70.07 33.0,68.97" />
+    <path
+        android:strokeColor="#0E0E0D"
+        android:strokeWidth="6.57"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M 53.82,70.62 L 53.82,37.38 L 64.41,58.57 L 75.0,37.38 L 75.0,70.62" />
+</vector>

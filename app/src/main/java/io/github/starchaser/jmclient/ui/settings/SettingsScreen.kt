@@ -1,0 +1,412 @@
+package io.github.starchaser.jmclient.ui.settings
+
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import io.github.starchaser.jmclient.data.cache.CacheManager
+import io.github.starchaser.jmclient.data.cache.CacheTier
+import io.github.starchaser.jmclient.data.net.JmHttp
+import io.github.starchaser.jmclient.data.repo.JmRepository
+import io.github.starchaser.jmclient.data.store.LocalStore
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(
+    store: LocalStore,
+    repo: JmRepository,
+    onBack: () -> Unit,
+    onOpenWeb: (String) -> Unit,
+    onThemeChanged: () -> Unit,
+    onCheckUpdate: () -> Unit = {},
+) {
+    var themeMode by remember { mutableIntStateOf(store.themeMode) }
+    var dynamic by remember { mutableStateOf(store.dynamicColor) }
+    var readerBg by remember { mutableIntStateOf(store.readerBackground) }
+    var mirror by remember { mutableStateOf(repo.activeMirror) }
+    var cacheOn by remember { mutableStateOf(store.cacheEnabled) }
+    var cacheTier by remember { mutableStateOf(CacheTier.of(store.cacheTier)) }
+    var usedBytes by remember { mutableLongStateOf(CacheManager.usedBytes()) }
+
+    // 阅读/下载/显示
+    var readerMode by remember { mutableIntStateOf(store.readerMode) }
+    var quality by remember { mutableIntStateOf(store.imageQuality) }
+    var preload by remember { mutableStateOf(store.preloadNextChapter) }
+    var keepOn by remember { mutableStateOf(store.keepScreenOn) }
+    var wifiOnly by remember { mutableStateOf(store.wifiOnlyDownload) }
+    var dlParallel by remember { mutableIntStateOf(store.downloadParallel) }
+    var columns by remember { mutableIntStateOf(store.gridColumns) }
+    var autoUpdate by remember { mutableStateOf(store.autoCheckUpdate) }
+    var showAbout by remember { mutableStateOf(false) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                windowInsets = WindowInsets(0, 0, 0, 0),
+                title = { Text("设置", fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                ),
+            )
+        },
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) { pad ->
+        Column(
+            Modifier
+                .padding(pad)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            // 外观
+            SectionTitle("外观")
+            SettingCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("主题", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "跟随系统 / 浅色 / 深色",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("跟随系统", "浅色", "深色").forEachIndexed { i, label ->
+                        FilterChip(
+                            selected = themeMode == i,
+                            onClick = {
+                                themeMode = i
+                                store.themeMode = i
+                                onThemeChanged()
+                            },
+                            label = { Text(label, style = MaterialTheme.typography.labelMedium) },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("动态取色", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "Android 12+ 用系统壁纸配色",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = dynamic,
+                        onCheckedChange = {
+                            dynamic = it
+                            store.dynamicColor = it
+                            onThemeChanged()
+                        },
+                    )
+                }
+            }
+
+            // 阅读
+            SectionTitle("阅读")
+            SettingCard {
+                Text("翻页方式", style = MaterialTheme.typography.bodyLarge)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("左右翻页", "上下滚动").forEachIndexed { i, label ->
+                        FilterChip(
+                            selected = readerMode == i,
+                            onClick = { readerMode = i; store.readerMode = i },
+                            label = { Text(label, style = MaterialTheme.typography.labelMedium) },
+                        )
+                    }
+                }
+                HorizontalDivider(Modifier.padding(vertical = 12.dp))
+                Text("图片清晰度", style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    "原图更清晰但更占内存，长图多时建议标清",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("标清", "高清", "原图").forEachIndexed { i, label ->
+                        FilterChip(
+                            selected = quality == i,
+                            onClick = { quality = i; store.imageQuality = i },
+                            label = { Text(label, style = MaterialTheme.typography.labelMedium) },
+                        )
+                    }
+                }
+                HorizontalDivider(Modifier.padding(vertical = 12.dp))
+                Text("背景", style = MaterialTheme.typography.bodyLarge)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("纸白", "米黄", "深灰", "纯黑").forEachIndexed { i, label ->
+                        FilterChip(
+                            selected = readerBg == i,
+                            onClick = { readerBg = i; store.readerBackground = i },
+                            label = { Text(label, style = MaterialTheme.typography.labelMedium) },
+                        )
+                    }
+                }
+                HorizontalDivider(Modifier.padding(vertical = 12.dp))
+                SwitchRow("预载下一章", "提前加载，翻章更顺滑", preload) {
+                    preload = it; store.preloadNextChapter = it
+                }
+                Spacer(Modifier.height(10.dp))
+                SwitchRow("屏幕常亮", "阅读时防止锁屏", keepOn) {
+                    keepOn = it; store.keepScreenOn = it
+                }
+            }
+
+            // 缓存
+            SectionTitle("缓存")
+            SettingCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("页面缓存", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "已用 ${CacheManager.formatSize(usedBytes)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = cacheOn,
+                        onCheckedChange = {
+                            cacheOn = it
+                            store.cacheEnabled = it
+                            CacheManager.setEnabled(it)
+                        },
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Text("缓存上限", style = MaterialTheme.typography.bodyLarge)
+                Spacer(Modifier.height(6.dp))
+                // 五档在 360dp 宽度下放不进一行，改成横向可滚
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    CacheTier.entries.forEach { tier ->
+                        FilterChip(
+                            selected = cacheTier == tier,
+                            onClick = {
+                                cacheTier = tier
+                                store.cacheTier = tier.ordinal
+                                CacheManager.applyTier(tier)
+                                usedBytes = CacheManager.usedBytes()
+                            },
+                            label = { Text(tier.label, style = MaterialTheme.typography.labelSmall) },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TextButton(onClick = {
+                        CacheManager.clearAll()
+                        usedBytes = CacheManager.usedBytes()
+                    }) { Text("清除缓存") }
+                    Text(
+                        if (cacheTier == CacheTier.UNLIMITED) "当前不限制条目数" else "",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            // 下载
+            SectionTitle("下载")
+            SettingCard {
+                SwitchRow("仅 Wi-Fi 下载", "关闭后可用移动数据", wifiOnly) {
+                    wifiOnly = it; store.wifiOnlyDownload = it
+                }
+                HorizontalDivider(Modifier.padding(vertical = 12.dp))
+                Text("同时下载章节数", style = MaterialTheme.typography.bodyLarge)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    (1..4).forEach { n ->
+                        FilterChip(
+                            selected = dlParallel == n,
+                            onClick = { dlParallel = n; store.downloadParallel = n },
+                            label = { Text("$n", style = MaterialTheme.typography.labelMedium) },
+                        )
+                    }
+                }
+            }
+
+            // 显示
+            SectionTitle("显示")
+            SettingCard {
+                Text("列表列数", style = MaterialTheme.typography.bodyLarge)
+                Text("分类和搜索页每行列出的封面数", style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    (2..4).forEach { n ->
+                        FilterChip(
+                            selected = columns == n,
+                            onClick = { columns = n; store.gridColumns = n },
+                            label = { Text("$n 列", style = MaterialTheme.typography.labelMedium) },
+                        )
+                    }
+                }
+            }
+
+            // 更新
+            SectionTitle("更新")
+            SettingCard {
+                SwitchRow("启动时检查更新", "有新版本时提示下载", autoUpdate) {
+                    autoUpdate = it; store.autoCheckUpdate = it
+                }
+                HorizontalDivider(Modifier.padding(vertical = 12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("检查更新", style = MaterialTheme.typography.bodyLarge)
+                    TextButton(onClick = onCheckUpdate) { Text("立即检查") }
+                }
+            }
+
+            // 网络
+            SectionTitle("网络")
+            SettingCard {
+                Text("当前线路", style = MaterialTheme.typography.bodyLarge)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    mirror,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { onOpenWeb(repo.activeMirror) }) { Text("打开网页验证") }
+                    TextButton(onClick = { JmHttp.clearCookies() }) { Text("清除 Cookie") }
+                }
+            }
+
+            // 关于
+            SectionTitle("关于")
+            SettingCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column {
+                        Text("JMComic+ 2.2.0", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "版本 22 · GPL-3.0 开源",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(onClick = { showAbout = !showAbout }) {
+                        Text(if (showAbout) "收起" else "详情")
+                    }
+                }
+                if (showAbout) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "JMComic+ 是禁漫天堂的第三方安卓客户端，无广告、轻量化。\n" +
+                        "与站点无隶属关系，内容版权归原站与作者所有。\n" +
+                        "本项目以 GPL-3.0 协议开源，源码见 GitHub 仓库 JMComicWebView。",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun SwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(top = 6.dp, start = 4.dp),
+    )
+}
+
+@Composable
+private fun SettingCard(content: @Composable () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(14.dp)) { content() }
+    }
+}

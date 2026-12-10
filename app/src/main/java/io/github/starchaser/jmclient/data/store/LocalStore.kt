@@ -1,0 +1,296 @@
+package io.github.starchaser.jmclient.data.store
+
+import android.content.Context
+import android.content.SharedPreferences
+import io.github.starchaser.jmclient.data.model.Album
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+
+/** 收藏、历史、搜索记录、阅读进度的本地存储。用 SharedPreferences + JSON，避免引入数据库层。 */
+class LocalStore(context: Context) {
+
+    private val sp: SharedPreferences =
+        context.applicationContext.getSharedPreferences("jm_local", Context.MODE_PRIVATE)
+
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    // ---------- 收藏 ----------
+    fun favorites(): List<Album> = readAlbums(KEY_FAV)
+
+    fun isFavorite(id: String): Boolean = favorites().any { it.id == id }
+
+    fun toggleFavorite(album: Album): Boolean {
+        val list = favorites().toMutableList()
+        val idx = list.indexOfFirst { it.id == album.id }
+        return if (idx >= 0) {
+            list.removeAt(idx)
+            writeAlbums(KEY_FAV, list)
+            false
+        } else {
+            list.add(0, album)
+            writeAlbums(KEY_FAV, list)
+            true
+        }
+    }
+
+    // ---------- 历史 ----------
+    fun history(): List<Album> = readAlbums(KEY_HIS)
+
+    fun recordHistory(album: Album) {
+        val list = history().filterNot { it.id == album.id }.toMutableList()
+        list.add(0, album)
+        if (list.size > 200) list.subList(200, list.size).clear()
+        writeAlbums(KEY_HIS, list)
+    }
+
+    fun clearHistory() = sp.edit().remove(KEY_HIS).apply()
+
+    // ---------- 阅读进度 ----------
+    /**
+     * 异步保存进度。
+     * 原来每次翻页都在主线程做 JSON 序列化，会掉帧；
+     * 这里丢到 IO 线程。
+     */
+    fun saveProgressAsync(albumId: String, chapterId: String, chapterName: String, page: Int) {
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            saveProgress(albumId, chapterId, chapterName, page)
+        }
+    }
+
+    fun saveProgress(albumId: String, chapterId: String, chapterName: String, page: Int) {
+        sp.edit()
+            .putString("$P_PROGRESS$albumId", "$chapterId\u0001$chapterName\u0001$page")
+            .apply()
+    }
+
+    fun progress(albumId: String): Triple<String, String, Int>? {
+        val raw = sp.getString("$P_PROGRESS$albumId", null) ?: return null
+        val parts = raw.split('\u0001')
+        if (parts.size < 3) return null
+        return Triple(parts[0], parts[1], parts[2].toIntOrNull() ?: 0)
+    }
+
+    fun allProgress(): Map<String, Triple<String, String, Int>> {
+        return sp.all.entries
+            .filter { it.key.startsWith(P_PROGRESS) && it.value is String }
+            .mapNotNull { e ->
+                val parts = (e.value as String).split('\u0001')
+                if (parts.size < 3) null
+                else e.key.removePrefix(P_PROGRESS) to
+                    Triple(parts[0], parts[1], parts[2].toIntOrNull() ?: 0)
+            }
+            .toMap()
+    }
+
+    // ---------- 搜索历史 ----------
+    fun searchHistory(): List<String> {
+        val raw = sp.getString(KEY_SEARCH, null) ?: return emptyList()
+        return runCatching { json.decodeFromString<List<String>>(raw) }.getOrDefault(emptyList())
+    }
+
+    fun addSearch(keyword: String) {
+        if (keyword.isBlank()) return
+        val list = searchHistory().filterNot { it.equals(keyword, ignoreCase = true) }.toMutableList()
+        list.add(0, keyword)
+        if (list.size > 20) list.subList(20, list.size).clear()
+        sp.edit().putString(KEY_SEARCH, json.encodeToString(list)).apply()
+    }
+
+    fun clearSearch() = sp.edit().remove(KEY_SEARCH).apply()
+
+    /** 删除单条搜索记录（官方 App 搜索页每行右侧的删除按钮） */
+    fun removeSearch(keyword: String) {
+        val list = searchHistory().filterNot { it.equals(keyword, ignoreCase = true) }
+        if (list.isEmpty()) {
+            sp.edit().remove(KEY_SEARCH).apply()
+        } else {
+            sp.edit().putString(KEY_SEARCH, json.encodeToString(list)).apply()
+        }
+    }
+
+    // ---------- 设置 ----------
+    var themeMode: Int
+        get() = sp.getInt(KEY_THEME, 0)
+        set(v) = sp.edit().putInt(KEY_THEME, v).apply()
+
+    /** 分类页筛选区是否收起（收起后只留类型/排序/时间三行，内容区更大） */
+    var categoryFiltersCollapsed: Boolean
+        get() = sp.getBoolean(KEY_CAT_COLLAPSED, false)
+        set(v) = sp.edit().putBoolean(KEY_CAT_COLLAPSED, v).apply()
+
+    var dynamicColor: Boolean
+        get() = sp.getBoolean(KEY_DYNAMIC, false)
+        set(v) = sp.edit().putBoolean(KEY_DYNAMIC, v).apply()
+
+    var readerMode: Int // 0=左右翻页 1=上下滚动
+        get() = sp.getInt(KEY_READER_MODE, 0)
+        set(v) = sp.edit().putInt(KEY_READER_MODE, v).apply()
+
+    var readerBackground: Int // 0=纸白 1=米黄 2=深灰 3=纯黑
+        get() = sp.getInt(KEY_READER_BG, 2)
+        set(v) = sp.edit().putInt(KEY_READER_BG, v).apply()
+
+    var mirror: String
+        get() = sp.getString(KEY_MIRROR, "") ?: ""
+        set(v) = sp.edit().putString(KEY_MIRROR, v).apply()
+
+    // ---------- 缓存 ----------
+
+    /** 缓存档位序号，对应 CacheTier.ordinal */
+    var cacheTier: Int
+        get() = sp.getInt(KEY_CACHE_TIER, 0)
+        set(v) = sp.edit().putInt(KEY_CACHE_TIER, v).apply()
+
+    /** 页面磁盘缓存总开关 */
+    var cacheEnabled: Boolean
+        get() = sp.getBoolean(KEY_CACHE_ON, true)
+        set(v) = sp.edit().putBoolean(KEY_CACHE_ON, v).apply()
+
+    // ---------- 阅读 ----------
+
+    /** 分类/列表网格列数 2..4，默认 3 */
+    var gridColumns: Int
+        get() = sp.getInt(KEY_GRID_COLUMNS, 3).coerceIn(2, 4)
+        set(v) = sp.edit().putInt(KEY_GRID_COLUMNS, v.coerceIn(2, 4)).apply()
+
+    /** 0=标清 1=高清 2=原图。默认标清，长图省内存 */
+    var imageQuality: Int
+        get() = sp.getInt(KEY_IMG_QUALITY, 0)
+        set(v) = sp.edit().putInt(KEY_IMG_QUALITY, v).apply()
+
+    /** 提前预载下一章。默认开 */
+    var preloadNextChapter: Boolean
+        get() = sp.getBoolean(KEY_PRELOAD, true)
+        set(v) = sp.edit().putBoolean(KEY_PRELOAD, v).apply()
+
+    /** 阅读时保持屏幕常亮。默认开 */
+    var keepScreenOn: Boolean
+        get() = sp.getBoolean(KEY_KEEP_ON, true)
+        set(v) = sp.edit().putBoolean(KEY_KEEP_ON, v).apply()
+
+    // ---------- 下载 ----------
+
+    /** 只在 Wi-Fi 下载。默认开，避免走流量 */
+    var wifiOnlyDownload: Boolean
+        get() = sp.getBoolean(KEY_WIFI_ONLY, true)
+        set(v) = sp.edit().putBoolean(KEY_WIFI_ONLY, v).apply()
+
+    /** 同时下载的章节数 1..4 */
+    var downloadParallel: Int
+        get() = sp.getInt(KEY_DL_PARALLEL, 2).coerceIn(1, 4)
+        set(v) = sp.edit().putInt(KEY_DL_PARALLEL, v.coerceIn(1, 4)).apply()
+
+    // ---------- 首页模块 ----------
+
+    /** 首页要显示的分组标题，逗号分隔。空串表示全部 */
+    var homeSections: String
+        get() = sp.getString(KEY_HOME_SECTIONS, "") ?: ""
+        set(v) = sp.edit().putString(KEY_HOME_SECTIONS, v).apply()
+
+    // ---------- 更新 ----------
+
+    /** 启动时自动检查更新。默认开 */
+    var autoCheckUpdate: Boolean
+        get() = sp.getBoolean(KEY_AUTO_UPDATE, true)
+        set(v) = sp.edit().putBoolean(KEY_AUTO_UPDATE, v).apply()
+
+    /** 上次检查更新的时间戳，毫秒。用来做 6 小时节流 */
+    var lastUpdateCheck: Long
+        get() = sp.getLong(KEY_LAST_CHECK, 0L)
+        set(v) = sp.edit().putLong(KEY_LAST_CHECK, v).apply()
+
+    /** 已经提示过、用户选择「稍后」的版本号，避免每次启动都弹 */
+    var dismissedVersion: Int
+        get() = sp.getInt(KEY_DISMISSED_VER, 0)
+        set(v) = sp.edit().putInt(KEY_DISMISSED_VER, v).apply()
+
+    /** 通知列表 JSON，最多 100 条 */
+    var notificationsJson: String
+        get() = sp.getString(KEY_NOTIFICATIONS, "") ?: ""
+        set(v) = sp.edit().putString(KEY_NOTIFICATIONS, v).apply()
+
+    // ---------- 下载 ----------
+    fun downloads(): List<io.github.starchaser.jmclient.data.model.DownloadTask> {
+        val raw = sp.getString(KEY_DOWNLOAD, null) ?: return emptyList()
+        return runCatching {
+            json.decodeFromString<List<io.github.starchaser.jmclient.data.model.DownloadTask>>(raw)
+        }.getOrDefault(emptyList())
+    }
+
+    fun addDownload(task: io.github.starchaser.jmclient.data.model.DownloadTask) {
+        val list = downloads().filterNot { it.chapterId == task.chapterId }.toMutableList()
+        list.add(0, task)
+        writeDownloads(list)
+    }
+
+    fun updateDownload(chapterId: String, transform: (io.github.starchaser.jmclient.data.model.DownloadTask) -> io.github.starchaser.jmclient.data.model.DownloadTask) {
+        val list = downloads().map { if (it.chapterId == chapterId) transform(it) else it }
+        writeDownloads(list)
+    }
+
+    fun removeDownload(chapterId: String) {
+        writeDownloads(downloads().filterNot { it.chapterId == chapterId })
+    }
+
+    private fun writeDownloads(list: List<io.github.starchaser.jmclient.data.model.DownloadTask>) {
+        sp.edit().putString(KEY_DOWNLOAD, json.encodeToString(list)).apply()
+    }
+
+    // ---------- 评论草稿 ----------
+    fun commentDraft(albumId: String): String = sp.getString("$P_DRAFT$albumId", "") ?: ""
+
+    fun saveCommentDraft(albumId: String, text: String) {
+        sp.edit().putString("$P_DRAFT$albumId", text).apply()
+    }
+
+    fun clearCommentDraft(albumId: String) {
+        sp.edit().remove("$P_DRAFT$albumId").apply()
+    }
+
+    // ---------- 收藏分组 ----------
+    fun setFavoriteFolder(albumId: String, folderId: String) {
+        val list = favorites().map { if (it.id == albumId) it.copy(folderId = folderId) else it }
+        writeAlbums(KEY_FAV, list)
+    }
+
+    fun favoritesIn(folderId: String): List<Album> =
+        if (folderId == "0") favorites() else favorites().filter { it.folderId == folderId }
+
+    // ---------- 内部 ----------
+    private fun readAlbums(key: String): List<Album> {
+        val raw = sp.getString(key, null) ?: return emptyList()
+        return runCatching { json.decodeFromString<List<Album>>(raw) }.getOrDefault(emptyList())
+    }
+
+    private fun writeAlbums(key: String, list: List<Album>) {
+        sp.edit().putString(key, json.encodeToString(list)).apply()
+    }
+
+    companion object {
+        private const val KEY_FAV = "favorites"
+        private const val KEY_HIS = "history"
+        private const val KEY_SEARCH = "search_history"
+        private const val KEY_THEME = "theme_mode"
+        private const val KEY_DYNAMIC = "dynamic_color"
+        private const val KEY_READER_MODE = "reader_mode"
+        private const val KEY_READER_BG = "reader_bg"
+        private const val KEY_MIRROR = "mirror"
+        private const val P_PROGRESS = "progress_"
+        private const val P_DRAFT = "draft_"
+        private const val KEY_DOWNLOAD = "downloads"
+        private const val KEY_CAT_COLLAPSED = "category_filters_collapsed"
+        private const val KEY_CACHE_TIER = "cache_tier"
+        private const val KEY_CACHE_ON = "cache_enabled"
+        private const val KEY_GRID_COLUMNS = "grid_columns"
+        private const val KEY_IMG_QUALITY = "image_quality"
+        private const val KEY_PRELOAD = "preload_next_chapter"
+        private const val KEY_KEEP_ON = "keep_screen_on"
+        private const val KEY_WIFI_ONLY = "wifi_only_download"
+        private const val KEY_DL_PARALLEL = "download_parallel"
+        private const val KEY_HOME_SECTIONS = "home_sections"
+        private const val KEY_AUTO_UPDATE = "auto_check_update"
+        private const val KEY_LAST_CHECK = "last_update_check"
+        private const val KEY_DISMISSED_VER = "dismissed_version"
+        private const val KEY_NOTIFICATIONS = "notifications"
+    }
+}

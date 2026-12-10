@@ -1,0 +1,95 @@
+package io.github.starchaser.jmclient.ui.nav
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+
+/** 路由。不用导航库，避免额外依赖与版本风险。 */
+sealed interface Route {
+    data object Home : Route
+    data object Category : Route
+    data object Search : Route
+    data object Shelf : Route
+    data object Me : Route
+    data object Settings : Route
+    data object CheckIn : Route
+    data object Forum : Route
+    data object Ranking : Route
+    data object Account : Route
+    data object Login : Route
+    data object Downloads : Route
+    data object Notifications : Route
+    data class Announcement(val title: String, val content: String, val link: String) : Route
+    data class Detail(val albumId: String, val title: String? = null) : Route
+    data class Reader(
+        val chapterId: String,
+        val chapterName: String,
+        val albumId: String,
+        val albumTitle: String = "",
+    ) : Route
+    data class Web(val url: String, val title: String, val isLogin: Boolean = false) : Route
+    data class Comments(val albumId: String, val title: String) : Route
+    data class Section(val section: io.github.starchaser.jmclient.data.model.HomeSection) : Route
+    data class Favorites(val folderId: String = "0") : Route
+    data object History : Route
+}
+
+/**
+ * 底部五个主 tab。
+ *
+ * 「书架」是本机数据（收藏/历史/下载），不依赖登录；
+ * 「我的」是账号相关（登录/签到/设置）。两者分开，
+ * 未登录时书架依然可用。
+ */
+enum class MainTab(val label: String) {
+    Home("首页"),
+    Category("分类"),
+    Search("搜索"),
+    Shelf("书架"),
+    Me("我的"),
+}
+
+class NavController {
+    var tab by mutableStateOf(MainTab.Home)
+        private set
+
+    private val stack = mutableStateListOf<Route>()
+
+    val current: Route get() = stack.lastOrNull() ?: tabRoute(tab)
+    val canGoBack: Boolean get() = stack.isNotEmpty()
+    val depth: Int get() = stack.size
+
+    private fun tabRoute(t: MainTab): Route = when (t) {
+        MainTab.Home -> Route.Home
+        MainTab.Category -> Route.Category
+        MainTab.Search -> Route.Search
+        MainTab.Shelf -> Route.Shelf
+        MainTab.Me -> Route.Me
+    }
+
+    /** 切 tab：清空回退栈，回到该 tab 的根。 */
+    fun selectTab(t: MainTab) {
+        tab = t
+        stack.clear()
+    }
+
+    fun push(route: Route) {
+        stack.add(route)
+    }
+
+    fun pop(): Boolean {
+        if (stack.isEmpty()) return false
+        stack.removeAt(stack.size - 1)
+        return true
+    }
+
+    fun popToTop() {
+        stack.clear()
+    }
+}
+
+@Composable
+fun rememberNavController(): NavController = remember { NavController() }

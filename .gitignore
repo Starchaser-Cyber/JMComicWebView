@@ -1,0 +1,34 @@
+# 构建产物
+build/
+app/build/
+*.apk
+*.aab
+
+# Gradle
+.gradle/
+gradle-app.setting
+
+# Kotlin
+.kotlin/
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+local.properties
+
+# 签名凭据（绝不提交）
+*.jks
+*.keystore
+keystore.properties
+signing.properties
+
+# 系统
+.DS_Store
+Thumbs.db
+
+# 日志与临时
+*.log
+*.tmp
+dump/

@@ -1,0 +1,309 @@
+package io.github.starchaser.jmclient.ui.search
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import io.github.starchaser.jmclient.data.model.Album
+import io.github.starchaser.jmclient.data.model.AppError
+import io.github.starchaser.jmclient.data.model.SearchFilter
+import io.github.starchaser.jmclient.data.model.SearchScope
+import io.github.starchaser.jmclient.data.model.SortOrder
+import io.github.starchaser.jmclient.data.repo.JmRepository
+import io.github.starchaser.jmclient.data.repo.RepoException
+import io.github.starchaser.jmclient.data.store.LocalStore
+import io.github.starchaser.jmclient.ui.component.AlbumCard
+import io.github.starchaser.jmclient.ui.component.EmptyBox
+import io.github.starchaser.jmclient.ui.component.ErrorBox
+import io.github.starchaser.jmclient.ui.component.LoadingBox
+import io.github.starchaser.jmclient.ui.theme.LocalStatusColors
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun SearchScreen(
+    repo: JmRepository,
+    store: LocalStore,
+    onOpenAlbum: (Album) -> Unit,
+    onOpenWeb: () -> Unit,
+) {
+    var keyword by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<Album>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+    var loadingMore by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<AppError?>(null) }
+    var searched by remember { mutableStateOf(false) }
+    var history by remember { mutableStateOf(store.searchHistory()) }
+    var scope by remember { mutableStateOf(SearchScope.Work) }
+    var order by remember { mutableStateOf(SortOrder.Latest) }
+    var page by remember { mutableStateOf(1) }
+    var totalPage by remember { mutableStateOf(1) }
+    var requestTicket by remember { mutableIntStateOf(0) }
+    val scopeJob = rememberCoroutineScope()
+    val keyboard = LocalSoftwareKeyboardController.current
+
+    fun runSearch(targetPage: Int, append: Boolean) {
+        if (keyword.isBlank()) return
+        // 竞态保护：快速改筛选条件时，旧的请求结果不能覆盖新的
+        val ticket = ++requestTicket
+        scopeJob.launch {
+            if (append) loadingMore = true else loading = true
+            error = null
+            searched = true
+            try {
+                val filter = SearchFilter(scope = scope, order = order)
+                val r = repo.search(keyword, targetPage, filter)
+                if (ticket != requestTicket) return@launch   // 已被更新的请求取代
+                results = if (append) (results + r.albums).distinctBy { it.id } else r.albums
+                totalPage = r.totalPage
+                page = targetPage
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: RepoException) {
+                if (ticket == requestTicket) error = e.error
+            } catch (e: Exception) {
+                if (ticket == requestTicket) error = AppError.Unknown(e.message)
+            } finally {
+                if (ticket == requestTicket) {
+                    loading = false
+                    loadingMore = false
+                }
+            }
+        }
+    }
+
+    fun doSearch() {
+        if (keyword.isBlank()) return
+        store.addSearch(keyword)
+        history = store.searchHistory()
+        keyboard?.hide()
+        runSearch(1, append = false)
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                windowInsets = WindowInsets(0, 0, 0, 0),
+                title = {
+                    OutlinedTextField(
+                        value = keyword,
+                        onValueChange = { keyword = it },
+                        placeholder = { Text("搜索作品 / 作者 / 标签", style = MaterialTheme.typography.bodySmall) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(24.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        trailingIcon = {
+                            if (keyword.isNotBlank()) {
+                                IconButton(onClick = { keyword = "" }) {
+                                    Icon(Icons.Default.Close, contentDescription = "清空")
+                                }
+                            }
+                        },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { doSearch() }),
+                    )
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                ),
+            )
+        },
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) { pad ->
+        Box(Modifier.padding(pad).fillMaxSize()) {
+            when {
+                loading -> LoadingBox()
+                error != null -> ErrorBox(error = error!!, onRetry = { runSearch(1, false) }, onOpenWeb = onOpenWeb)
+                !searched -> {
+                    if (history.isEmpty()) {
+                        EmptyBox("输入关键词开始搜索")
+                    } else {
+                        LazyColumn(Modifier.fillMaxSize()) {
+                            item {
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        "搜索记录",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TextButton(onClick = {
+                                        store.clearSearch()
+                                        history = emptyList()
+                                    }) { Text("清除搜索记录", style = MaterialTheme.typography.labelSmall) }
+                                }
+                            }
+                            items(history, key = { it }) { k ->
+                                // 对齐官方 StyleSheet：history paddingVertical 5 / paddingHorizontal 10 / borderBottomWidth 1
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clickable { keyword = k; doSearch() }
+                                        .padding(horizontal = 10.dp)
+                                        .heightIn(min = 40.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        k,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    IconButton(
+                                        onClick = {
+                                            store.removeSearch(k)
+                                            history = store.searchHistory()
+                                        },
+                                        modifier = Modifier.size(32.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Close,
+                                            contentDescription = "删除这条记录",
+                                            modifier = Modifier.size(16.dp),
+                                            tint = LocalStatusColors.current.textTertiary,
+                                        )
+                                    }
+                                }
+                                HorizontalDivider(
+                                    thickness = 1.dp,
+                                    color = LocalStatusColors.current.hairline,
+                                )
+                            }
+                        }
+                    }
+                }
+                results.isEmpty() -> EmptyBox("没有找到相关作品，换个关键词或改搜索范围")
+                else -> Column(Modifier.fillMaxSize()) {
+                    // 范围与排序筛选
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        SearchScope.entries.forEach { s ->
+                            FilterChip(
+                                selected = scope == s,
+                                onClick = { scope = s; runSearch(1, false) },
+                                label = { Text(s.label, style = MaterialTheme.typography.labelSmall) },
+                            )
+                        }
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp),
+                    ) {
+                        SortOrder.entries.forEach { o ->
+                            FilterChip(
+                                selected = order == o,
+                                onClick = { order = o; runSearch(1, false) },
+                                label = { Text(o.label, style = MaterialTheme.typography.labelSmall) },
+                            )
+                        }
+                    }
+
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "已加载 ${results.size} 本 · 第 $page/$totalPage 页",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (page < totalPage) {
+                            TextButton(
+                                onClick = { runSearch(page + 1, append = true) },
+                                enabled = !loadingMore,
+                            ) {
+                                if (loadingMore) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.height(14.dp).padding(horizontal = 4.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                } else {
+                                    Text("下一页", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                    }
+
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(3),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        items(results, key = { it.id }) { a ->
+                            AlbumCard(album = a, onClick = { onOpenAlbum(a) })
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

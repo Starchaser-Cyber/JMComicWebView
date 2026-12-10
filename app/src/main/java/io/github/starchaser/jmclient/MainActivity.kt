@@ -1,0 +1,421 @@
+package io.github.starchaser.jmclient
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmarks
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import io.github.starchaser.jmclient.ui.announcement.AnnouncementScreen
+import io.github.starchaser.jmclient.ui.popup.InstallReadyDialog
+import io.github.starchaser.jmclient.ui.popup.PopupManager
+import io.github.starchaser.jmclient.ui.popup.PromoDialog
+import io.github.starchaser.jmclient.ui.popup.UpdateDialog
+import io.github.starchaser.jmclient.ui.popup.rememberPopupManager
+import io.github.starchaser.jmclient.ui.category.CategoryScreen
+import io.github.starchaser.jmclient.ui.theme.LocalStatusColors
+import io.github.starchaser.jmclient.data.repo.JmRepository
+import io.github.starchaser.jmclient.data.store.LocalStore
+import io.github.starchaser.jmclient.ui.account.AccountScreen
+import io.github.starchaser.jmclient.ui.checkin.CheckInScreen
+import io.github.starchaser.jmclient.ui.comments.CommentsScreen
+import io.github.starchaser.jmclient.ui.detail.DetailScreen
+import io.github.starchaser.jmclient.ui.home.HomeScreen
+import io.github.starchaser.jmclient.ui.library.LibraryScreen
+import io.github.starchaser.jmclient.ui.misc.ForumScreen
+import io.github.starchaser.jmclient.ui.misc.RankingScreen
+import io.github.starchaser.jmclient.ui.nav.MainTab
+import io.github.starchaser.jmclient.ui.nav.NavController
+import io.github.starchaser.jmclient.ui.nav.Route
+import io.github.starchaser.jmclient.ui.nav.rememberNavController
+import io.github.starchaser.jmclient.ui.notification.NotificationScreen
+import io.github.starchaser.jmclient.data.remote.NotificationCenter
+import io.github.starchaser.jmclient.ui.reader.ReaderScreen
+import io.github.starchaser.jmclient.ui.search.SearchScreen
+import io.github.starchaser.jmclient.ui.settings.SettingsScreen
+import io.github.starchaser.jmclient.ui.theme.JmTheme
+import io.github.starchaser.jmclient.ui.theme.ThemeMode
+import io.github.starchaser.jmclient.ui.webview.WebViewScreen
+
+class MainActivity : ComponentActivity() {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+
+        val store = LocalStore(this)
+        val repo = JmRepository()
+
+        setContent {
+            var themeTick by remember { mutableIntStateOf(0) }
+            val mode = remember(themeTick) {
+                when (store.themeMode) {
+                    1 -> ThemeMode.Light
+                    2 -> ThemeMode.Dark
+                    else -> ThemeMode.System
+                }
+            }
+            val dynamic = remember(themeTick) { store.dynamicColor }
+
+            JmTheme(mode = mode, dynamicColor = dynamic) {
+                AppRoot(repo = repo, store = store, onThemeChanged = { themeTick++ })
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppRoot(
+    repo: JmRepository,
+    store: LocalStore,
+    onThemeChanged: () -> Unit,
+) {
+    val nav = rememberNavController()
+    val current = nav.current
+    val loginUrl = "${repo.activeMirror}/login"
+    // WebView 登录成功后自增，触发账号页重新拉取
+    var accountRefresh by remember { mutableIntStateOf(0) }
+
+    // 通知中心：更新和公告会往这里写
+    val notificationCenter = remember { NotificationCenter(store) }
+    var notifRefresh by remember { mutableIntStateOf(0) }
+
+    // 更新/公告/推广弹窗管理器
+    val popup = rememberPopupManager(
+        store = store,
+        notify = notificationCenter,
+        onNotifyChanged = { notifRefresh++ },
+        onOpenAnnouncement = { a ->
+            nav.push(Route.Announcement(a.title, a.content, a.link))
+        },
+        onOpenLink = { url -> nav.push(Route.Web(url, "活动")) },
+    )
+    LaunchedEffect(Unit) { popup.onAppStart() }
+
+    // 返回键：有页面栈先出栈，否则在非首页 tab 时回到首页 tab
+    BackHandler(enabled = nav.canGoBack) { nav.pop() }
+
+    Box(Modifier.fillMaxSize()) {
+        when (val r = current) {
+            is Route.Detail -> DetailScreen(
+                albumId = r.albumId,
+                fallbackTitle = r.title,
+                repo = repo,
+                store = store,
+                onBack = { nav.pop() },
+                onRead = { c -> nav.push(Route.Reader(c.id, c.name, r.albumId, r.title.orEmpty())) },
+                onOpenAlbum = { id, t -> nav.push(Route.Detail(id, t)) },
+                onOpenWeb = { nav.push(Route.Web(repo.activeMirror, "验证")) },
+                onOpenComments = { nav.push(Route.Comments(r.albumId, r.title ?: "评论")) },
+            )
+
+            is Route.Reader -> ReaderScreen(
+                chapterId = r.chapterId,
+                chapterName = r.chapterName,
+                albumId = r.albumId,
+                repo = repo,
+                store = store,
+                onBack = { nav.pop() },
+                onOpenWeb = { nav.push(Route.Web(repo.activeMirror, "验证")) },
+                albumTitle = r.albumTitle,
+            )
+
+            is Route.Settings -> SettingsScreen(
+                store = store,
+                repo = repo,
+                onBack = { nav.pop() },
+                onOpenWeb = { url -> nav.push(Route.Web(url, "站点")) },
+                onThemeChanged = onThemeChanged,
+                onCheckUpdate = { popup.checkNow() },
+            )
+
+            is Route.Announcement -> AnnouncementScreen(
+                announcement = io.github.starchaser.jmclient.data.remote.Announcement(
+                    title = r.title, content = r.content, link = r.link,
+                ),
+                onBack = { nav.pop() },
+                onOpenLink = { url -> nav.push(Route.Web(url, "详情")) },
+            )
+
+            Route.Notifications -> {
+                val notifs = remember(notifRefresh) { notificationCenter.notifications() }
+                NotificationScreen(
+                    notifications = notifs,
+                    onBack = { nav.pop() },
+                    onClick = { n ->
+                        notificationCenter.markRead(n.id)
+                        notifRefresh++
+                        if (n.link.isNotBlank()) nav.push(Route.Web(n.link, n.title))
+                    },
+                    onMarkAllRead = {
+                        notificationCenter.markAllRead()
+                        notifRefresh++
+                    },
+                    onClear = {
+                        notificationCenter.clear()
+                        notifRefresh++
+                    },
+                )
+            }
+
+            is Route.Web -> WebViewScreen(
+                url = r.url,
+                title = r.title,
+                onBack = { nav.pop() },
+                onLoginSuccess = {
+                    accountRefresh++
+                    if (r.isLogin) {
+                        // 登录流程：退掉 WebView 和 Login 两层，回到账号页
+                        nav.pop()
+                        nav.pop()
+                    }
+                },
+            )
+
+            is Route.Section -> io.github.starchaser.jmclient.ui.section.SectionScreen(
+                section = r.section,
+                repo = repo,
+                onBack = { nav.pop() },
+                onOpenAlbum = { a -> nav.push(Route.Detail(a.id, a.title)) },
+                onOpenWeb = { nav.push(Route.Web(repo.activeMirror, "验证")) },
+            )
+
+            is Route.Login -> io.github.starchaser.jmclient.ui.login.LoginScreen(
+                repo = repo,
+                onBack = { nav.pop() },
+                onSuccess = {
+                    accountRefresh++
+                    nav.pop()
+                },
+                // 网页登录成功后要连退两层（WebView + Login），回到账号页
+                onOpenWebLogin = { nav.push(Route.Web(loginUrl, "网页登录", isLogin = true)) },
+            )
+
+            is Route.Account -> AccountScreen(
+                repo = repo,
+                store = store,
+                refreshKey = accountRefresh,
+                onBack = { nav.pop() },
+                onLogin = { nav.push(Route.Login) },
+                onLogout = { nav.pop() },
+                onOpenFavorites = { nav.push(Route.Favorites()) },
+                onOpenHistory = { nav.push(Route.History) },
+                onOpenDownloads = { nav.push(Route.Downloads) },
+                onOpenCheckIn = { nav.push(Route.CheckIn) },
+                onOpenForum = { nav.push(Route.Forum) },
+                onOpenRanking = { nav.push(Route.Ranking) },
+                onOpenSettings = { nav.push(Route.Settings) },
+            )
+
+            is Route.CheckIn -> CheckInScreen(
+                repo = repo,
+                onBack = { nav.pop() },
+                onLoginRequired = { nav.push(Route.Login) },
+            )
+
+            is Route.Forum -> ForumScreen(
+                repo = repo,
+                onBack = { nav.pop() },
+                onOpenThread = { t ->
+                    if (t.url.isNotBlank()) nav.push(Route.Web(t.url, t.title))
+                },
+            )
+
+            is Route.Ranking -> RankingScreen(
+                repo = repo,
+                onBack = { nav.pop() },
+                onOpenAlbum = { a -> nav.push(Route.Detail(a.id, a.title)) },
+            )
+
+            is Route.Comments -> CommentsScreen(
+                albumId = r.albumId,
+                title = r.title,
+                repo = repo,
+                store = store,
+                onBack = { nav.pop() },
+                onLoginRequired = { nav.push(Route.Login) },
+            )
+
+            is Route.Favorites, is Route.History, is Route.Downloads -> {
+                // 复用书架页的三个分段
+                LibraryScreen(
+                    store = store,
+                    repo = repo,
+                    initialTab = when (r) {
+                        Route.History -> 1
+                        Route.Downloads -> 2
+                        else -> 0
+                    },
+                    onBack = { nav.pop() },
+                    onOpenAlbum = { a -> nav.push(Route.Detail(a.id, a.title)) },
+                )
+            }
+
+            Route.Home, Route.Category, Route.Search, Route.Shelf, Route.Me -> {
+                // notifRefresh 作为 key，写入通知后重组时重新读未读数
+                val unread = remember(notifRefresh) { notificationCenter.unreadCount() }
+                MainScaffold(
+                    nav, repo, store, loginUrl, accountRefresh,
+                    unreadCount = unread,
+                )
+            }
+        }
+
+        // 更新/推广弹窗浮在主内容之上
+        when (val s = popup.state) {
+            is PopupManager.State.UpdatePrompt -> UpdateDialog(
+                meta = s.info.meta,
+                progress = null,
+                error = popup.downloadError,
+                onDismiss = { popup.dismissUpdate() },
+                onConfirm = { popup.confirmDownload() },
+                onInstall = {},
+            )
+            is PopupManager.State.Downloading -> UpdateDialog(
+                meta = s.meta,
+                progress = s.progress,
+                error = null,
+                onDismiss = { popup.dismissUpdate() },
+                onConfirm = {},
+                onInstall = {},
+            )
+            is PopupManager.State.InstallReady -> InstallReadyDialog(
+                meta = s.meta,
+                onDismiss = { popup.dismissInstall() },
+                onInstall = { popup.install(s.file) },
+            )
+            is PopupManager.State.PromoPopup -> PromoDialog(
+                promo = s.promo,
+                onDismiss = { popup.dismissPromo() },
+                onAction = { popup.promoAction() },
+            )
+            PopupManager.State.Idle -> {}
+        }
+    }
+}
+
+@Composable
+private fun MainScaffold(
+    nav: NavController,
+    repo: JmRepository,
+    store: LocalStore,
+    loginUrl: String,
+    accountRefresh: Int,
+    unreadCount: Int = 0,
+) {
+    // 返回键：在非首页 tab 时先回到首页，而不是直接退出应用
+    BackHandler(enabled = nav.tab != MainTab.Home) { nav.selectTab(MainTab.Home) }
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.surface,
+        bottomBar = {
+            NavigationBar(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                tonalElevation = 0.dp,
+            ) {
+                data class Tab(val tab: MainTab, val icon: ImageVector)
+                val tabs = listOf(
+                    Tab(MainTab.Home, Icons.Default.Home),
+                    Tab(MainTab.Category, Icons.Default.GridView),
+                    Tab(MainTab.Search, Icons.Default.Search),
+                    Tab(MainTab.Shelf, Icons.Default.Bookmarks),
+                    Tab(MainTab.Me, Icons.Default.Person),
+                )
+                tabs.forEach { t ->
+                    NavigationBarItem(
+                        selected = nav.tab == t.tab,
+                        onClick = { nav.selectTab(t.tab) },
+                        icon = { Icon(t.icon, contentDescription = t.tab.label) },
+                        label = { Text(t.tab.label) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                            selectedTextColor = LocalStatusColors.current.accentInk,
+                            indicatorColor = MaterialTheme.colorScheme.primary,
+                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
+                    )
+                }
+            }
+        },
+    ) { pad ->
+        Box(Modifier.padding(pad).fillMaxSize()) {
+            when (nav.tab) {
+                MainTab.Home -> HomeScreen(
+                    repo = repo,
+                    onOpenAlbum = { a -> nav.push(Route.Detail(a.id, a.title)) },
+                    onOpenSearch = { nav.selectTab(MainTab.Search) },
+                    onOpenSettings = { nav.push(Route.Settings) },
+                    onOpenAccount = { nav.selectTab(MainTab.Me) },
+                    onOpenWeb = { nav.push(Route.Web(repo.activeMirror, "验证")) },
+                    onOpenSection = { sec -> nav.push(Route.Section(sec)) },
+                    onOpenNotifications = { nav.push(Route.Notifications) },
+                    unreadCount = unreadCount,
+                )
+
+                MainTab.Category -> CategoryScreen(
+                    repo = repo,
+                    store = store,
+                    onOpenAlbum = { a -> nav.push(Route.Detail(a.id, a.title)) },
+                    onOpenWeb = { nav.push(Route.Web(repo.activeMirror, "验证")) },
+                )
+
+                MainTab.Search -> SearchScreen(
+                    repo = repo,
+                    store = store,
+                    onOpenAlbum = { a -> nav.push(Route.Detail(a.id, a.title)) },
+                    onOpenWeb = { nav.push(Route.Web(repo.activeMirror, "验证")) },
+                )
+
+                // 书架：本机数据（收藏/历史/下载），未登录也可用
+                MainTab.Shelf -> LibraryScreen(
+                    store = store,
+                    repo = repo,
+                    initialTab = 0,
+                    onBack = null,
+                    onOpenAlbum = { a -> nav.push(Route.Detail(a.id, a.title)) },
+                )
+
+                MainTab.Me -> AccountScreen(
+                    repo = repo,
+                    store = store,
+                    refreshKey = accountRefresh,
+                    onBack = { nav.selectTab(MainTab.Home) },
+                    showBack = false,
+                    onLogin = { nav.push(Route.Login) },
+                    onLogout = { nav.selectTab(MainTab.Me) },
+                    onOpenFavorites = { nav.selectTab(MainTab.Shelf) },
+                    onOpenHistory = { nav.push(Route.History) },
+                    onOpenDownloads = { nav.push(Route.Downloads) },
+                    onOpenCheckIn = { nav.push(Route.CheckIn) },
+                    onOpenForum = { nav.push(Route.Forum) },
+                    onOpenRanking = { nav.push(Route.Ranking) },
+                    onOpenSettings = { nav.push(Route.Settings) },
+                )
+            }
+        }
+    }
+}
