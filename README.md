@@ -1,72 +1,87 @@
-# JMComic+
+# 🚫 请不要在任何公开平台宣传本软件
 
-一个 **禁漫天堂（JMComic）第三方安卓客户端**。无广告、轻量化，只为把阅读这件事做得顺手。
+本软件不接受任何形式的公开宣传。若出现公开宣传、搬运或引流，仓库维护者可能随时归档或隐藏仓库，并删除已编译的发行版。
 
-这是独立的开源项目，与禁漫天堂站点没有任何隶属或合作关系。所有漫画内容版权归原作者与原站所有。
+# 🌸 JMComic+
 
-## 特性
+**🔞 R18 警告：未满 18 岁禁止下载和使用。**
+
+JMComic+ 是一个使用 Kotlin 开发的 Android 客户端，用于浏览、搜索、阅读和管理禁漫天堂（JMComic）公开的漫画内容。
+
+当前项目以 Jetpack Compose、Material 3、ViewModel、StateFlow、OkHttp、Jsoup、kotlinx.serialization 为主要技术栈，围绕漫画浏览、详情、阅读、搜索、分类、收藏、历史、下载、登录、签到、评论、设置和隐私保护等功能组织。
 
 - **无广告**：不含任何广告 SDK，不弹窗、不埋点。
-- **轻量化**：只用必要的依赖，不塞与阅读无关的功能。
-- **登录稳**：支持账密登录与内置网页登录，自动处理 Cloudflare 人机验证。
-- **三列网格**：分类、搜索、榜单统一三列布局，也可在设置里切换 2/3/4 列。
-- **图片正确还原**：完整实现站点分块乱序还原算法，长图降采样防 OOM，绝不 `recycle()` 正在显示的位图。
-- **多级缓存**：列表/详情/章节按 TTL 落盘，五档缓存上限可配，断网也能回看已加载内容。
-- **自动更新**：启动检查新版本，下载后校验 SHA-256 再安装，全流程可追溯。
-- **公告与通知**：站点公告、新版本提醒统一收进通知中心。
-- **阅读体验**：左右翻页 / 上下滚动、四种背景、图片清晰度、预载下一章、屏幕常亮。
-- **本地数据**：收藏、历史、阅读进度、下载全部存在本机，未登录也能用书架。
+- **轻量化**：只用必要依赖，不塞与阅读无关的功能。
+- **本应用没有任何官方网站**。GitHub Release 是唯一下载及更新渠道。
+- 这是独立开源项目，与禁漫天堂站点**没有任何隶属或合作关系**。所有漫画内容版权归原作者与原站所有。
 
-## 截图
+## 📱 应用截图
 
-真实模拟器运行截图（Android 15 / 1080×2400）。
+真机截图（深色模式）。
 
-<div align="center">
-<img src="docs/screenshots/z-01-home.png" width="270" alt="首页"/>
-<img src="docs/screenshots/z-02-category.png" width="270" alt="分类"/>
-<img src="docs/screenshots/w-01-search.png" width="270" alt="搜索"/>
-</div>
+| 分类 | 登录 | 通知中心 |
+| --- | --- | --- |
+| ![分类](docs/screenshots/phone-category-dark.jpg) | ![登录](docs/screenshots/phone-login-dark.jpg) | ![通知](docs/screenshots/phone-notification-dark.jpg) |
 
-<div align="center">
-<img src="docs/screenshots/z-07-detail-catalog.png" width="270" alt="详情"/>
-<img src="docs/screenshots/z-10-reader-clean.png" width="270" alt="阅读器"/>
-<img src="docs/screenshots/z-05-shelf.png" width="270" alt="书架"/>
-</div>
+| 公告详情 | 首页 | 阅读器 |
+| --- | --- | --- |
+| ![公告](docs/screenshots/phone-announcement-dark.jpg) | ![首页](docs/screenshots/z-01-home.png) | ![阅读器](docs/screenshots/z-10-reader-clean.png) |
 
-<div align="center">
-<img src="docs/screenshots/s5-10-settings-top.png" width="270" alt="设置"/>
-</div>
+## 📜 目前做了什么
 
-## 下载
+### 浏览与阅读
+
+- 首页聚合最近更新与日/周/月排行、最多喜欢、最多观看，分组横滑。
+- 分类页：内容类型 × 排序 × 时间段三级筛选，筛选区吸顶，可一键折叠，三列网格（可在设置切换 2/3/4 列）。
+- 详情页：封面、简介、章节目录、评论、收藏，支持点击词条跳转搜索。
+- 阅读器：左右翻页 / 上下滚动，四种背景，图片清晰度可选，预载下一章，屏幕常亮。
+- 完整实现站点分块乱序还原算法，长图降采样防 OOM；图片走自管管线，绝不 `recycle()` 正在显示的位图。
+
+### 搜索与发现
+
+- 搜索支持作品/作者/标签/演员/站点范围与排序、时间段筛选。
+- 搜索历史本地保存，可单条删除与清空。
+- 热门标签、排行榜、论坛入口。
+
+### 账号与本地数据
+
+- 账密登录与内置网页登录，自动处理 Cloudflare 人机验证。
+- 登录后可同步收藏与历史、签到、发评论。
+- 收藏、历史、阅读进度、下载全部存本机，未登录也能用书架。
+
+### 网络与缓存
+
+- 多级缓存：列表/详情/章节按 TTL 落盘，五档上限可配（300 MB / 500 MB / 1 GB / 2 GB / 不限制），断网也能回看已加载内容。
+- 镜像自动轮换，请求带 Referer 防盗链。
+
+### 更新与通知
+
+- 启动检查新版本，下载后校验 SHA-256 再安装，全流程可追溯。
+- 站点公告、新版本提醒统一收进通知中心（最多 100 条）。
+
+### 设置
+
+- 17 项设置：主题、动态取色、翻页方式、图片清晰度、背景、预载、屏幕常亮、缓存档位与清理、仅 Wi-Fi 下载、并发数、列表列数、自动更新等。
+
+## 📥 下载
 
 前往 [Releases](https://github.com/Starchaser-Cyber/JMComicWebView/releases) 下载最新 APK。
 
 安装时系统会提示「允许安装未知来源应用」，这是安卓对非应用商店安装包的正常提示，按需授权即可。
 
-## 构建
+## 🔨 构建
 
-环境要求：
-
-- JDK 21
-- Android SDK（compileSdk 37 / build-tools 37.0.0）
-- Android Studio 或命令行 Gradle
-
-步骤：
+环境要求：JDK 21、Android SDK（compileSdk 37 / build-tools 37.0.0）、Android Studio 或命令行 Gradle。
 
 ```bash
 git clone https://github.com/Starchaser-Cyber/JMComicWebView.git
 cd JMComicWebView
-```
-
-用 Android Studio 打开，同步 Gradle 后直接运行 `app` 模块。
-
-命令行构建：
-
-```bash
 ./gradlew :app:assembleDebug
 ```
 
 产物在 `app/build/outputs/apk/debug/app-debug.apk`。
+
+用 Android Studio 打开直接运行 `app` 模块也可以。
 
 ### 签名（可选）
 
@@ -79,38 +94,26 @@ jm.key.alias=你的别名
 jm.key.pass=你的密钥密码
 ```
 
-然后通过环境变量或 Gradle 属性注入同样的值也可。缺少签名配置时 release 构建会回退到 debug 签名并给出警告。
+也可通过环境变量 `JM_KEYSTORE` / `JM_KEYSTORE_PASS` / `JM_KEY_ALIAS` / `JM_KEY_PASS` 注入。缺少签名配置时 release 构建会回退到 debug 签名并给出警告。
 
-## 技术栈
+## 🤝 贡献说明
 
-- Kotlin + Jetpack Compose + Material 3
-- OkHttp（站点请求与图片，统一带 Referer 防盗链）
-- Jsoup（HTML 解析）
-- kotlinx.serialization（配置与本地数据）
-- 无 Coil、无 Glide：图片走自管管线，避免位图回收崩溃
+- 提交代码前先确认可以通过 `:app:compileDebugKotlin` 和 13 个解析器单元测试。
+- 修改分页、缓存或 Compose `Lazy*` 列表时检查重复 key 风险。
+- 修改网络、登录、Cookie、Cloudflare、更新逻辑时，请说明验证方式。
+- 不要提交 `local.properties`、`*.jks` 或任何凭据。
 
-## 项目结构
+## 🧩 TODO
 
-```
-app/src/main/java/io/github/starchaser/jmclient/
-├── data/
-│   ├── cache/       # 页面缓存与图片预算
-│   ├── image/       # 分块还原 + 图片加载
-│   ├── net/         # OkHttp / 镜像 / Cookie
-│   ├── parser/      # HTML 解析
-│   ├── remote/      # 更新、公告、通知
-│   ├── repo/        # 业务仓库
-│   └── store/       # 本地偏好存储
-└── ui/              # Compose 页面与组件
-```
+见 1.1 版本更新方案（分类无限下滑与翻页控件、网页登录修复、通知详情点击、窗口化弹窗、漫画号搜索、词条跳转、WebView 回调等）。
 
-## 免责声明
+## ⚠️ 免责声明
 
 1. 本项目是技术学习与个人使用目的的第三方客户端，**与禁漫天堂站点无任何官方关联**。
 2. 项目本身不托管、不存储任何漫画内容，仅向站点发起请求并解析展示。内容版权归原权利人或原站所有。
 3. 请遵守你所在地区的法律法规。使用本项目产生的任何后果由使用者自行承担。
-4. 项目不含任何广告、 tracking 或盈利行为。
+4. 项目不含任何广告、tracking 或盈利行为。
 
-## 许可证
+## 📄 许可证
 
-[GPL-3.0](LICENSE)
+本项目按 [GNU GPLv3](LICENSE) 发布。
