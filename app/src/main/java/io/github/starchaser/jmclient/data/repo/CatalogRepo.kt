@@ -40,7 +40,7 @@ class CatalogRepo(private val http: SiteHttp) {
             val jobs = mutableListOf<Deferred<HomeSection?>>()
 
             jobs += async {
-                fetchSection("最近更新", "latest") { http.fetchDoc(Endpoints.HOME, ttlMs = CacheManager.TTL_LIST) }
+                fetchSection("最近更新", "latest") { http.fetchDoc(Endpoints.HOME, ttlMs = CacheManager.CACHE_ON) }
             }
             listOf(
                 Triple("日排行", "mv", "t"),
@@ -51,7 +51,7 @@ class CatalogRepo(private val http: SiteHttp) {
             ).forEach { (title, order, time) ->
                 jobs += async {
                     fetchSection(title, "$order-$time") {
-                        http.fetchDoc(Endpoints.albums(order, time), ttlMs = CacheManager.TTL_LIST)
+                        http.fetchDoc(Endpoints.albums(order, time), ttlMs = CacheManager.CACHE_ON)
                     }
                 }
             }
@@ -81,7 +81,7 @@ class CatalogRepo(private val http: SiteHttp) {
         val path = if (section.pageable) {
             base + (if (base.contains('?')) "&" else "?") + "page=$page"
         } else base
-        val doc = http.fetchDoc(path, ttlMs = CacheManager.TTL_LIST)
+        val doc = http.fetchDoc(path, ttlMs = CacheManager.CACHE_ON)
         SearchResult(
             albums = JmParser.parseAlbumList(doc, 60),
             totalPage = JmParser.parseTotalPage(doc),
@@ -99,7 +99,7 @@ class CatalogRepo(private val http: SiteHttp) {
         time: io.github.starchaser.jmclient.data.model.TimeRange,
         page: Int = 1,
     ): SearchResult = guard {
-        val doc = http.fetchDoc(Endpoints.albumsOfType(type.path, order.value, time.value, page), ttlMs = CacheManager.TTL_LIST)
+        val doc = http.fetchDoc(Endpoints.albumsOfType(type.path, order.value, time.value, page), ttlMs = CacheManager.CACHE_ON)
         SearchResult(
             albums = JmParser.parseAlbumList(doc),
             totalPage = JmParser.parseTotalPage(doc),
@@ -109,7 +109,7 @@ class CatalogRepo(private val http: SiteHttp) {
 
     /** 标签搜索：附加筛选用（漢化/日語/CG圖集/禁漫去碼/禁漫上色）。 */
     suspend fun byTag(tag: String, page: Int = 1): SearchResult = guard {
-        val doc = http.fetchDoc(Endpoints.tagSearch(tag, page), ttlMs = CacheManager.TTL_LIST)
+        val doc = http.fetchDoc(Endpoints.tagSearch(tag, page), ttlMs = CacheManager.CACHE_ON)
         SearchResult(
             albums = JmParser.parseAlbumList(doc),
             totalPage = JmParser.parseTotalPage(doc),
@@ -119,7 +119,7 @@ class CatalogRepo(private val http: SiteHttp) {
 
     /** 首页热门标签。站点容器是 div.tag-hot 里的 a.tag-block，文字在 title 属性。 */
     suspend fun hotTags(): List<String> = guard {
-        JmParser.parseHotTags(http.fetchDoc(Endpoints.HOME, ttlMs = CacheManager.TTL_LIST))
+        JmParser.parseHotTags(http.fetchDoc(Endpoints.HOME, ttlMs = CacheManager.CACHE_ON))
     }
 
     // ---------- 搜索 ----------
@@ -145,7 +145,7 @@ class CatalogRepo(private val http: SiteHttp) {
                 filter.order.value, filter.timeRange, page,
             )
         }
-        val doc = http.fetchDoc(path, ttlMs = CacheManager.TTL_LIST)
+        val doc = http.fetchDoc(path, ttlMs = CacheManager.CACHE_ON)
         SearchResult(
             albums = JmParser.parseAlbumList(doc),
             totalPage = JmParser.parseTotalPage(doc),
@@ -164,7 +164,7 @@ class CatalogRepo(private val http: SiteHttp) {
     // ---------- 详情 / 章节 ----------
 
     suspend fun album(id: String): AlbumDetail = guard {
-        JmParser.parseAlbumDetail(http.fetchDoc(Endpoints.album(id), ttlMs = CacheManager.TTL_DETAIL), id)
+        JmParser.parseAlbumDetail(http.fetchDoc(Endpoints.album(id), ttlMs = CacheManager.CACHE_ON), id)
     }
 
     /**
@@ -172,17 +172,17 @@ class CatalogRepo(private val http: SiteHttp) {
      * @param id 章节（photo）id，不是作品 id
      */
     suspend fun chapter(id: String, name: String): ChapterImages = guard {
-        JmParser.parseChapterImages(http.fetchDoc(Endpoints.photo(id), ttlMs = CacheManager.TTL_CHAPTER), id, name)
+        JmParser.parseChapterImages(http.fetchDoc(Endpoints.photo(id), ttlMs = CacheManager.CACHE_ON), id, name)
     }
 
     // ---------- 榜单 / 论坛 ----------
 
     suspend fun ranking(): List<HomeSection> = guard {
-        JmParser.parseRanking(http.fetchDoc(Endpoints.albums("mv", "m"), ttlMs = CacheManager.TTL_LIST))
+        JmParser.parseRanking(http.fetchDoc(Endpoints.albums("mv", "m"), ttlMs = CacheManager.CACHE_ON))
     }
 
     suspend fun forum(page: Int = 1): List<ForumThread> = guard {
-        JmParser.parseForum(http.fetchDoc(Endpoints.forum(page), ttlMs = CacheManager.TTL_LIST))
+        JmParser.parseForum(http.fetchDoc(Endpoints.forum(page), ttlMs = CacheManager.CACHE_ON))
     }
 
     // ---------- 工具 ----------

@@ -12,7 +12,15 @@ sealed interface Route {
     data object Home : Route
     data object Category : Route
     data object Search : Route
-    data class SearchWithKeyword(val keyword: String) : Route
+
+    /**
+     * 带关键词进搜索页。
+     *
+     * [scope] 是搜索范围：all / works / author / tag / actor / site。
+     * 详情页点词条跳转时按词条类型带上对应范围
+     * （见 TagType.scope），避免「点作者却按标签搜」。
+     */
+    data class SearchWithKeyword(val keyword: String, val scope: String = "all") : Route
     data object Shelf : Route
     data object Me : Route
     data object Settings : Route
@@ -25,6 +33,9 @@ sealed interface Route {
     data object Notifications : Route
     data class Announcement(val title: String, val content: String, val link: String) : Route
     data class Detail(val albumId: String, val title: String? = null) : Route
+
+    /** 漫画号不存在（REQ-07）。只在确认编号无效时进这里。 */
+    data class AlbumNotFound(val albumId: String) : Route
     data class Reader(
         val chapterId: String,
         val chapterName: String,

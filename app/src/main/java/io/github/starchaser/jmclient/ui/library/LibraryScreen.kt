@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -33,6 +34,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,15 +54,28 @@ fun LibraryScreen(
     initialTab: Int = 0,
     onBack: (() -> Unit)? = null,
     onOpenAlbum: (Album) -> Unit,
+    syncEngine: io.github.starchaser.jmclient.data.sync.SyncEngine,
 ) {
     // 用 key 参与 remember，避免三个路由复用同一组合时 initialTab 被缓存
     var tab by remember(initialTab) { mutableIntStateOf(initialTab) }
     var refresh by remember { mutableIntStateOf(0) }
 
-    val favorites = remember(refresh) { store.favorites() }
+    // 「待删除」的收藏仍留在存储里等同步，但不该显示给用户
+    val favorites = remember(refresh) { store.visibleFavorites() }
     val history = remember(refresh) { store.history() }
     val downloads = remember(refresh) { store.downloads() }
+    val pendingSync = remember(refresh) { store.pendingSyncCount() }
     val list = when (tab) { 0 -> favorites; 1 -> history; else -> emptyList() }
+
+    // 同步状态条（仅收藏 tab 显示）
+    val loggedIn = remember(refresh) {
+        io.github.starchaser.jmclient.data.net.JmSession.savedName(
+            io.github.starchaser.jmclient.data.net.JmHttp.appContext ?: return@remember false
+        )?.isNotBlank() == true
+    }
+    var syncing by remember { mutableStateOf(false) }
+    var syncMsg by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
 
     Scaffold(
         topBar = {
@@ -73,9 +89,40 @@ fun LibraryScreen(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        // 同步状态
+                        val statusText = when {
+                            syncing -> "正在同步…"
+                            !loggedIn -> "未登录，收藏仅保存在本机"
+                            pendingSync > 0 -> "$pendingSync 条待同步"
+                            else -> syncMsg ?: "已同步"
+                        }
+                        Text(
+                            statusText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (!loggedIn || pendingSync > 0)
+                                MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.primary,
+                        )
                     }
                 },
                 actions = {
+                    // 手动同步（仅收藏 tab 且已登录）
+                    if (tab == 0 && loggedIn) {
+                        IconButton(
+                            enabled = !syncing,
+                            onClick = {
+                                syncing = true
+                                scope.launch {
+                                    val r = syncEngine.syncAll()
+                                    syncing = false
+                                    syncMsg = r.message
+                                    refresh++
+                                }
+                            },
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = "同步收藏")
+                        }
+                    }
                     if (tab == 1 && history.isNotEmpty()) {
                         IconButton(
                             onClick = {

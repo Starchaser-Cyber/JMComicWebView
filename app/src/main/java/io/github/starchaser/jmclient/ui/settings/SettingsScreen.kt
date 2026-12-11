@@ -223,7 +223,16 @@ fun SettingsScreen(
                     )
                 }
                 Spacer(Modifier.height(10.dp))
-                Text("缓存上限", style = MaterialTheme.typography.bodyLarge)
+                // REQ-08 说明：档位只管磁盘预算与手动清理，
+                // 不影响「本次运行不淘汰」；下次启动照样清上一次。
+                Text(
+                    "本次运行期间不淘汰缓存，滑走再滑回不会重新加载。" +
+                        "上一次的缓存在下次打开 App 时自动清除。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(10.dp))
+                Text("磁盘占用上限", style = MaterialTheme.typography.bodyLarge)
                 Spacer(Modifier.height(6.dp))
                 // 五档在 360dp 宽度下放不进一行，改成横向可滚
                 Row(
@@ -251,9 +260,9 @@ fun SettingsScreen(
                     TextButton(onClick = {
                         CacheManager.clearAll()
                         usedBytes = CacheManager.usedBytes()
-                    }) { Text("清除缓存") }
+                    }) { Text("立即清除缓存") }
                     Text(
-                        if (cacheTier == CacheTier.UNLIMITED) "当前不限制条目数" else "",
+                        if (cacheTier == CacheTier.UNLIMITED) "不按预算裁剪" else "",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

@@ -10,6 +10,8 @@ import io.github.starchaser.jmclient.data.model.HomeSection
 import io.github.starchaser.jmclient.data.model.Chapter
 import io.github.starchaser.jmclient.data.model.ChapterImages
 import io.github.starchaser.jmclient.data.model.Comment
+import io.github.starchaser.jmclient.data.model.TagItem
+import io.github.starchaser.jmclient.data.model.TagType
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 
@@ -98,8 +100,57 @@ object JmParser {
         return result.values.toList()
     }
 
-    /** 详情页 */
+    /**
+     * 详情页。
+     *
+     * 真实结构（2026-12-11 抓 `/album/{id}/` 完整页核实，约 440KB）：
+     *
+     * ```
+     * <div class="nav-tab-content" id="intro-block">
+     *   <ul class="intro-toolbar">  收藏 / 喜欢 / 连载追踪 / 观看数 </ul>
+     *   <h2 class="p-t-5 p-b-5">叙述：</h2>          ← 简介标题，其后是简介正文
+     *   <div class="p-t-5 p-b-5">
+     *     <h2 class="h2_info">上传者：</h2>蚀刻同情   ← 上传者是纯文本，无 data-type
+     *   </div>
+     *   <div class="tag-block">
+     *     <h2 class="h2_info">作品：</h2>
+     *     <span itemprop="author" data-type="works">
+     *       <a href="/search/photos?search_query=非全百" class="btn phone-work-tag">非全百</a>
+     *     </span>
+     *   </div>
+     *   <div class="tag-block">
+     *     <h2 class="h2_info">登场人物：</h2>
+     *     <span itemprop="author" data-type="actor"> … </span>   ← 可能为空
+     *   </div>
+     *   <div class="tag-block">
+     *     <h2 class="h2_info">分类标签：</h2>
+     *     <span itemprop="author" data-type="tags"> … </span>
+     *   </div>
+     *   <div class="tag-block">
+     *     <h2 class="h2_info">作者：</h2>
+     *     <span itemprop="author" data-type="author"> … </span>
+     *   </div>
+     * </div>
+     * ```
+     *
+     * 词条链接一律是 `/search/photos?search_query=XXX`，
+     * **不是** `/theme/`（导航栏的 `<a href="/theme/">类别</a>` 才是）。
+     * 1.1 之前这里 select `a[href*=/theme/]`，结果是：
+     * 一个词条都抓不到，反而把导航栏的「类别」当成了唯一的词条 ——
+     * 这就是「词条全是一个叫分类的词条」的根因。
+     */
     fun parseAlbumDetail(doc: Document, albumId: String): AlbumDetail {
+        // 编号不存在：站点返回 HTTP 200 + 普通页面（不是 404），
+        // 特征是没有作品信息区 `#intro-block`，也没有 `album_id` 隐藏域。
+        // 实测 400000 / 100001 / 500000 三个无效编号都满足这个特征。
+        val hasIntro = doc.selectFirst("#intro-block") != null
+        val hasAlbumId = doc.selectFirst("#album_id") != null
+        if (!hasIntro && !hasAlbumId) {
+            throw io.github.starchaser.jmclient.data.repo.RepoException(
+                io.github.starchaser.jmclient.data.model.AppError.AlbumNotFound(albumId)
+            )
+        }
+
         val title = doc.selectFirst("h2")?.text()
             ?: doc.selectFirst("h1")?.text()
             ?: doc.title().substringBefore("|").trim()
@@ -112,11 +163,18 @@ object JmParser {
             .firstOrNull()
             ?.let { it.absUrl("data-src").takeIf { u -> u.isNotBlank() } ?: it.absUrl("data-original").takeIf { u -> u.isNotBlank() } ?: it.absUrl("src") }
 
-        val tags = doc.select("a[href*=/theme/]").mapNotNull { it.text().trim().takeIf { t -> t.isNotEmpty() } }
-            .distinct().take(10)
+        // 简介：站点没有 #intro / .intro（1.1 的假设不成立，所以简介恒为空）。
+        // 真实位置是 `#intro-block` 里「叙述：」标题之后、第一个 h2_info 之前的文本。
+        val description = parseDescription(doc)
 
-        val desc = doc.selectFirst("#intro")?.text()
-            ?: doc.select(".intro").firstOrNull()?.text()
+        // 结构化词条：按 data-type 分组
+        val tagItems = parseTagItems(doc)
+
+        // 兼容字段：扁平词条文案，给旧数据/旧 UI 兜底
+        val tags = tagItems.map { it.value }.distinct()
+
+        // 作者优先取结构化词条里的 AUTHOR，回退到旧选择器
+        val authorFromTags = tagItems.firstOrNull { it.type == TagType.AUTHOR }?.value
 
         val likeText = doc.selectFirst("#album_like")?.text() ?: ""
         val likes = Regex("""(\d[\d,]*)""").find(likeText)?.groupValues?.get(1)
@@ -137,10 +195,11 @@ object JmParser {
         val album = Album(
             id = albumId,
             title = title.trim(),
-            author = author?.trim(),
+            author = authorFromTags ?: author?.trim(),
             cover = cover,
             tags = tags,
-            description = desc?.trim(),
+            tagItems = tagItems,
+            description = description,
             chapterCount = chapters.size,
             likes = likes,
         )
@@ -152,6 +211,102 @@ object JmParser {
 
         return AlbumDetail(album = album, chapters = indexed, recommend = recommend)
     }
+
+    /**
+     * 简介。
+     *
+     * 取 `#intro-block` 里「叙述：」标题之后、第一个 `h2_info` 分组标题之前的文本。
+     * 站点在无简介时这里直接跟「上传者：」，中间没有内容，返回 null。
+     */
+    private fun parseDescription(doc: Document): String? {
+        val block = doc.selectFirst("#intro-block") ?: return null
+        val marker = block.select("h2").firstOrNull { it.text().trim().startsWith("叙述") }
+            ?: return null
+        // 从「叙述：」标题的父节点往后收集，直到撞上下一个 h2_info
+        val sb = StringBuilder()
+        var node = marker.nextSibling()
+        while (node != null) {
+            if (node is Element) {
+                if (node.select("h2.h2_info").isNotEmpty() || node.hasClass("h2_info")) break
+                if (node.tagName() == "div" && node.selectFirst("h2.h2_info") != null) break
+                val text = node.text().trim()
+                if (text.isNotBlank()) {
+                    sb.append(text)
+                    break
+                }
+            } else {
+                val text = node.outerHtml().trim()
+                if (text.isNotBlank() && !text.startsWith("<")) {
+                    sb.append(text)
+                    break
+                }
+            }
+            node = node.nextSibling()
+        }
+        val desc = sb.toString().trim()
+        return desc.takeIf { isRealDescription(it) }
+    }
+
+    /** 站点占位词 / 空简介判定 */
+    private val DESC_PLACEHOLDERS = setOf(
+        "詳情", "详情", "簡介", "简介", "叙述", "敘述", "無", "无", "暂无", "暫無", "-", "—", "N/A",
+    )
+
+    private fun isRealDescription(s: String): Boolean {
+        val t = s.trim()
+        if (t.isBlank()) return false
+        if (t in DESC_PLACEHOLDERS) return false
+        // 只剩分组标题（「上传者：」这类）说明没有正文
+        if (t.length <= 6 && t.endsWith("：")) return false
+        return true
+    }
+
+    /**
+     * 结构化词条。
+     *
+     * 按 `#intro-block` 里 `<span data-type="...">` 分组，
+     * 词条链接统一是 `/search/photos?search_query=XXX`。
+     * data-type 取值：works / actor / tags / author。
+     * 上传者没有 data-type，是 `h2_info` 后的纯文本，单独兜底。
+     */
+    private fun parseTagItems(doc: Document): List<TagItem> {
+        val block = doc.selectFirst("#intro-block") ?: return emptyList()
+        val out = mutableListOf<TagItem>()
+
+        val typeMap = mapOf(
+            "works" to TagType.WORKS,
+            "actor" to TagType.ACTOR,
+            "tags" to TagType.TAGS,
+            "author" to TagType.AUTHOR,
+        )
+
+        for ((raw, type) in typeMap) {
+            val span = block.selectFirst("span[data-type=$raw]") ?: continue
+            span.select("a[href*=/search/photos]").forEach { a ->
+                val value = a.text().trim()
+                if (value.isBlank()) return@forEach
+                val query = SEARCH_QUERY.find(a.attr("href"))?.groupValues?.get(1)
+                    ?.let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrNull() }
+                    ?: value
+                out += TagItem(type = type, value = value, query = query)
+            }
+        }
+
+        // 上传者：<h2 class="h2_info">上传者：</h2>蚀刻同情
+        block.select("h2.h2_info").firstOrNull { it.text().trim().startsWith("上传者") }
+            ?.let { h ->
+                val v = h.nextSibling()?.outerHtml()?.trim().orEmpty()
+                val name = v.takeIf { it.isNotBlank() && !it.startsWith("<") }
+                if (!name.isNullOrBlank() && name.length <= 30) {
+                    out += TagItem(type = TagType.UPLOADER, value = name)
+                }
+            }
+
+        // 去重（同一 type + value 只留一个），保持站点原顺序
+        return out.distinctBy { it.type to it.value }
+    }
+
+    private val SEARCH_QUERY = Regex("""[?&]search_query=([^&]+)""")
 
     /**
      * 章节图片。

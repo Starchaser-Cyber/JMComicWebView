@@ -3,6 +3,7 @@ package io.github.starchaser.jmclient.data.store
 import android.content.Context
 import android.content.SharedPreferences
 import io.github.starchaser.jmclient.data.model.Album
+import io.github.starchaser.jmclient.data.model.SyncState
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 
@@ -19,18 +20,72 @@ class LocalStore(context: Context) {
 
     fun isFavorite(id: String): Boolean = favorites().any { it.id == id }
 
-    fun toggleFavorite(album: Album): Boolean {
+    /**
+     * 切换收藏。
+     *
+     * 1.2 起带同步状态（REQ-05）：
+     *  - 未登录：新增记 LOCAL_ONLY，取消直接删（云端本来就没有）；
+     *  - 已登录：新增记 PENDING_UPLOAD，取消记 PENDING_REMOVE（保留条目等推送删除），
+     *    由 SyncEngine 推送后改成 SYNCED 或移除。
+     *
+     * @param loggedIn 当前是否已登录站点账号
+     * @return true = 已收藏，false = 已取消
+     */
+    fun toggleFavorite(album: Album, loggedIn: Boolean = false): Boolean {
         val list = favorites().toMutableList()
         val idx = list.indexOfFirst { it.id == album.id }
         return if (idx >= 0) {
-            list.removeAt(idx)
+            val old = list[idx]
+            if (loggedIn && old.syncState != SyncState.LOCAL_ONLY) {
+                // 云端有这条：不能直接删，标记待删，等同步时推 removeFavorite
+                list[idx] = old.copy(syncState = SyncState.PENDING_REMOVE)
+            } else {
+                // 云端没有：直接本地删
+                list.removeAt(idx)
+            }
             writeAlbums(KEY_FAV, list)
             false
         } else {
-            list.add(0, album)
+            list.add(
+                0,
+                album.copy(
+                    syncState = if (loggedIn) SyncState.PENDING_UPLOAD else SyncState.LOCAL_ONLY,
+                ),
+            )
             writeAlbums(KEY_FAV, list)
             true
         }
+    }
+
+    /**
+     * 用户可见的收藏（排除「待删除」的）。
+     * 待删除条目仍留在存储里，等同步时推送 removeFavorite。
+     */
+    fun visibleFavorites(): List<Album> =
+        favorites().filter { it.syncState != SyncState.PENDING_REMOVE }
+
+    fun visibleFavoriteCount(): Int = visibleFavorites().size
+
+    /** 待同步的条目（上传 + 删除），给书架页显示「N 条待同步」 */
+    fun pendingSyncCount(): Int =
+        favorites().count { it.syncState == SyncState.PENDING_UPLOAD || it.syncState == SyncState.PENDING_REMOVE }
+
+    /** 整体替换收藏列表（同步完成后调用） */
+    fun replaceFavorites(list: List<Album>) = writeAlbums(KEY_FAV, list)
+
+    /** 改单条收藏的同步状态；id 不存在时静默忽略 */
+    fun updateSyncState(albumId: String, state: SyncState) {
+        val list = favorites()
+        val idx = list.indexOfFirst { it.id == albumId }
+        if (idx < 0) return
+        val mutable = list.toMutableList()
+        mutable[idx] = mutable[idx].copy(syncState = state)
+        writeAlbums(KEY_FAV, mutable)
+    }
+
+    /** 同步时移除某条（云端已删 / 待删推送成功） */
+    fun removeFavorite(albumId: String) {
+        writeAlbums(KEY_FAV, favorites().filterNot { it.id == albumId })
     }
 
     // ---------- 历史 ----------
@@ -258,8 +313,10 @@ class LocalStore(context: Context) {
         writeAlbums(KEY_FAV, list)
     }
 
-    fun favoritesIn(folderId: String): List<Album> =
-        if (folderId == "0") favorites() else favorites().filter { it.folderId == folderId }
+    fun favoritesIn(folderId: String): List<Album> {
+        val visible = visibleFavorites()
+        return if (folderId == "0") visible else visible.filter { it.folderId == folderId }
+    }
 
     // ---------- 内部 ----------
     private fun readAlbums(key: String): List<Album> {

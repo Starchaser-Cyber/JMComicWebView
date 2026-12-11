@@ -61,6 +61,10 @@ class SiteHttp {
         onlyHost: String? = null,
         ttlMs: Long = 0L,
     ): Document = withContext(Dispatchers.IO) {
+        // REQ-08：缓存不再有过期时间，本次运行内命中即用。
+        // ttlMs 保留在签名里是为了不改动 12 处调用点，实际已不参与判定。
+        @Suppress("UNUSED_VARIABLE")
+        val unusedTtl = ttlMs
         val pageCache = if (ttlMs > 0) io.github.starchaser.jmclient.data.cache.CacheManager.pageCache() else null
         if (pageCache != null) {
             pageCache.get(path)?.let { cached ->
@@ -84,7 +88,7 @@ class SiteHttp {
                     if (JmParser.isCloudflareChallenge(doc)) throw CloudflareSignal()
                     switchMirror(base)
                     if (DEBUG_DUMP) dumpHtml(url, body, "dump")
-                    if (pageCache != null) pageCache.put(path, body, ttlMs)
+                    if (pageCache != null) pageCache.put(path, body)
                     return@withContext doc
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {

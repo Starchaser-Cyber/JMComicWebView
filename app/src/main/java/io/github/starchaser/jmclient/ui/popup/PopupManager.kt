@@ -88,6 +88,37 @@ class PopupManager(
         }
     }
 
+    /**
+     * 定时轮询公告（每 5 分钟）。
+     *
+     * 1.1 只在启动时读一次 release-meta.json，后台改了公告要重启 App 才看到。
+     * 现在每 5 分钟拉一次；发现新公告（按标题 hash 去重）就写入通知中心，
+     * **不主动弹窗**——正在看内容的用户不该被打断，公告进通知列表即可。
+     *
+     * @return 协程 Job，调用方负责在不需要时取消
+     */
+    fun startAnnouncementPolling(intervalMs: Long = POLL_INTERVAL_MS): kotlinx.coroutines.Job =
+        scope.launch {
+            while (isActive) {
+                delay(intervalMs)
+                val remote = RemoteMetaRepo.fetch() ?: continue
+                meta = remote
+                val ann = remote.announcement ?: continue
+                if (ann.title.isBlank()) continue
+                val id = "announcement-${ann.title.hashCode()}"
+                // 已存在就不重复写（通知中心按 id 去重）
+                if (notify.notifications().any { it.id == id }) continue
+                notify.add(
+                    id = id,
+                    title = ann.title,
+                    content = ann.content,
+                    link = ann.link,
+                    type = "announcement",
+                )
+                onNotifyChanged()
+            }
+        }
+
     /** 用户点「立即检查」（设置页） */
     fun checkNow() {
         scope.launch {
@@ -126,6 +157,11 @@ class PopupManager(
     fun dismissUpdate() {
         meta?.let { store.dismissedVersion = it.versionCode }
         state = State.Idle
+    }
+
+    companion object {
+        /** 公告轮询间隔：5 分钟 */
+        const val POLL_INTERVAL_MS = 5L * 60 * 1000
     }
 
     fun dismissPromo() { state = State.Idle }

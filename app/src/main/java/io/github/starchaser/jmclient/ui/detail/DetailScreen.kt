@@ -68,6 +68,8 @@ import androidx.compose.ui.unit.dp
 import io.github.starchaser.jmclient.data.model.AlbumDetail
 import io.github.starchaser.jmclient.data.model.AppError
 import io.github.starchaser.jmclient.data.model.Chapter
+import io.github.starchaser.jmclient.data.model.TagItem
+import io.github.starchaser.jmclient.data.model.TagType
 import io.github.starchaser.jmclient.data.repo.JmRepository
 import io.github.starchaser.jmclient.data.repo.RepoException
 import io.github.starchaser.jmclient.data.store.LocalStore
@@ -92,8 +94,10 @@ fun DetailScreen(
     onOpenAlbum: (String, String) -> Unit,
     onOpenWeb: () -> Unit,
     onOpenComments: () -> Unit = {},
-    onOpenTag: (String) -> Unit = {},
+    onOpenTag: (String, String) -> Unit = { _, _ -> },
+    syncEngine: io.github.starchaser.jmclient.data.sync.SyncEngine,
 ) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     // 详情走 ViewModel：返回再进来直接命中缓存，不重新拉
     val vm: DetailViewModel = viewModel(
         key = "detail_$albumId",
@@ -103,13 +107,20 @@ fun DetailScreen(
     val detail = st.detail
     val loading = st.loading
     val error = st.error
-    var fav by remember(albumId) { mutableStateOf(store.isFavorite(albumId)) }
+    // 「待删除」的条目仍留在存储里等同步，但用户视角算未收藏
+    var fav by remember(albumId) {
+        mutableStateOf(
+            store.favorites().any { it.id == albumId && it.syncState != io.github.starchaser.jmclient.data.model.SyncState.PENDING_REMOVE }
+        )
+    }
     val scope = rememberCoroutineScope()
 
     // 首次拿到详情时记一次浏览历史（缓存命中也会走，不重复记）
     LaunchedEffect(detail?.album?.id) {
         val a = detail?.album ?: return@LaunchedEffect
-        fav = store.isFavorite(a.id)
+        fav = store.favorites().any {
+            it.id == a.id && it.syncState != io.github.starchaser.jmclient.data.model.SyncState.PENDING_REMOVE
+        }
         store.recordHistory(a)
     }
 
@@ -134,7 +145,22 @@ fun DetailScreen(
                     IconButton(
                         onClick = {
                             val a = detail?.album ?: return@IconButton
-                            fav = store.toggleFavorite(a)
+                            // 未登录也能收藏：先写本地，登录后由 SyncEngine 推到账号
+                            val loggedIn = syncEngine.isLoggedIn()
+                            val nowFav = store.toggleFavorite(a, loggedIn)
+                            fav = nowFav
+                            scope.launch {
+                                val msg = when {
+                                    !nowFav -> "已取消收藏"
+                                    loggedIn -> "已收藏，正在同步到账号"
+                                    else -> "已收藏到本地，登录后自动同步"
+                                }
+                                android.widget.Toast
+                                    .makeText(ctx, msg, android.widget.Toast.LENGTH_SHORT)
+                                    .show()
+                                // 已登录时立即推一次，失败也没关系（保留 PENDING_* 下次重试）
+                                if (loggedIn) syncEngine.syncAll()
+                            }
                         }
                     ) {
                         Icon(
@@ -177,12 +203,16 @@ private fun DetailContent(
     onRead: (Chapter) -> Unit,
     onOpenAlbum: (String, String) -> Unit,
     onOpenComments: () -> Unit,
-    onOpenTag: (String) -> Unit = {},
+    onOpenTag: (String, String) -> Unit = { _, _ -> },
 ) {
     val album = detail.album
     // 三个标签页：介绍 / 目录 / 评论。目录是默认页，
     // 因为绝大多数人点进来就是要选话看。
-    var tab by remember { mutableIntStateOf(1) }
+    // 1.1 的 bug：原来写 `remember { mutableIntStateOf(1) }`，缺 key。
+    // Compose 在同一 Activity 内复用组合，remember 的值被上一个详情页污染——
+    // 上次切到「漫畫介紹」后，之后进任何漫画都停在介绍页。
+    // 现在按 albumId 加 key（换漫画必重置），默认值 0 = 漫畫介紹（按需求指定）。
+    var tab by remember(detail.album.id) { mutableIntStateOf(0) }
 
     LazyColumn(contentPadding = PaddingValues(bottom = 28.dp)) {
         // ── Hero：模糊封面铺底 + 标题叠在图上 ──
@@ -338,9 +368,9 @@ private fun DetailContent(
                         )
                         Spacer(Modifier.height(6.dp))
                         // 站点在无简介时会填占位词「詳情」/「详情」，不是真内容
-                        val desc = album.description
-                            ?.trim()
-                            ?.takeIf { it.isNotBlank() && it != "詳情" && it != "详情" }
+                        // 解析器已过滤站点占位词（詳情/简介/叙述…），
+                        // 这里拿到 null 就是站点真的没写简介。
+                        val desc = album.description?.trim()?.takeIf { it.isNotBlank() }
                             ?: "作者没有写简介。"
                         Text(
                             desc,
@@ -350,9 +380,15 @@ private fun DetailContent(
                         Spacer(Modifier.height(16.dp))
                     }
                 }
-                if (album.tags.isNotEmpty()) {
+                if (album.tagItems.isNotEmpty()) {
                     item {
-                        FlowTags(album.tags, onOpenTag)
+                        TagGroups(album.tagItems, onOpenTag)
+                        Spacer(Modifier.height(16.dp))
+                    }
+                } else if (album.tags.isNotEmpty()) {
+                    // 旧数据（1.1 及更早存的收藏/历史）只有扁平 tags，兜底平铺
+                    item {
+                        FlowTags(album.tags) { t -> onOpenTag(t, "all") }
                         Spacer(Modifier.height(16.dp))
                     }
                 }
@@ -523,7 +559,47 @@ private fun SelectableText(text: String, color: androidx.compose.ui.graphics.Col
     )
 }
 
-/** 标签横排，超出时横向滚动。点击跳转搜索该标签。 */
+/**
+ * 词条分组展示。
+ *
+ * 按站点 data-type 分组（作品 / 登场人物 / 分类标签 / 作者 / 上传者），
+ * 每组带小标题，组内词条横排可滑动。
+ * 点击时把词条类型对应的搜索范围一起带过去（见 TagType.scope）。
+ */
+@Composable
+private fun TagGroups(tagItems: List<TagItem>, onOpenTag: (String, String) -> Unit) {
+    // 保持站点原顺序分组
+    val groups = remember(tagItems) { tagItems.groupBy { it.type } }
+    Column(Modifier.padding(horizontal = 16.dp)) {
+        groups.forEach { (type, items) ->
+            Text(
+                type.label,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(top = 14.dp, bottom = 8.dp),
+            )
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(items, key = { it.type.name + it.value }) { t ->
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        onClick = { onOpenTag(t.query, type.scope) },
+                    ) {
+                        Text(
+                            t.value,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 扁平标签横排（旧数据兜底）。点击跳转搜索该标签。 */
 @Composable
 private fun FlowTags(tags: List<String>, onOpenTag: (String) -> Unit) {
     LazyRow(

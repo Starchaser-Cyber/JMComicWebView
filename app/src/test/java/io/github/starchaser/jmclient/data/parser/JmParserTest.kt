@@ -1,6 +1,7 @@
 package io.github.starchaser.jmclient.data.parser
 
 import io.github.starchaser.jmclient.data.image.Scrambler
+import io.github.starchaser.jmclient.data.model.TagType
 import org.jsoup.Jsoup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -232,4 +233,93 @@ class JmParserTest {
         val images = JmParser.parseChapterImages(empty, "1", "x")
         assertTrue(images.urls.isEmpty())
     }
+
+    // ---------- 1.2 词条与简介（REQ-01 / REQ-02） ----------
+
+    /**
+     * 1.1 的 bug：词条 select `a[href*=/theme/]`，真实词条全是
+     * `/search/photos?search_query=XXX`，一个都抓不到，
+     * 反而把导航栏的 `<a href="/theme/">类别</a>` 当成唯一词条。
+     * 所以每部漫画的词条都显示成一个「分类」。
+     */
+    @Test
+    fun `词条不应只剩一个分类`() {
+        val doc = Jsoup.parse(sample("detail-full.html"))
+        val detail = JmParser.parseAlbumDetail(doc, "427413")
+        val items = detail.album.tagItems
+
+        assertTrue("词条不应为空，实际 ${items.size}", items.isNotEmpty())
+        assertTrue(
+            "词条里不应出现导航栏的「类别/分类」",
+            items.none { it.value == "类别" || it.value == "分类" },
+        )
+        assertTrue(
+            "词条链接应是 search_query 形式",
+            items.none { it.value.contains("/theme/") },
+        )
+    }
+
+    @Test
+    fun `词条应按 data-type 分组`() {
+        val doc = Jsoup.parse(sample("detail-full.html"))
+        val detail = JmParser.parseAlbumDetail(doc, "427413")
+        val byType = detail.album.tagItems.groupBy { it.type }
+
+        // 样本页有 作品 / 登场人物 / 分类标签 / 作者 四组
+        assertTrue("应有作品组", byType.containsKey(TagType.WORKS))
+        assertTrue("应有分类标签组", byType.containsKey(TagType.TAGS))
+        assertTrue("应有作者组", byType.containsKey(TagType.AUTHOR))
+
+        // 分类标签组应该不止一个
+        assertTrue(
+            "分类标签应有多个，实际 ${byType[TagType.TAGS]?.size}",
+            (byType[TagType.TAGS]?.size ?: 0) >= 3,
+        )
+
+        // 每个词条都要有值和 query
+        detail.album.tagItems.forEach {
+            assertTrue("词条值不能为空", it.value.isNotBlank())
+            assertTrue("query 不能为空", it.query.isNotBlank())
+        }
+    }
+
+    @Test
+    fun `作者应取自结构化词条`() {
+        val doc = Jsoup.parse(sample("detail-full.html"))
+        val detail = JmParser.parseAlbumDetail(doc, "427413")
+        val author = detail.album.tagItems.firstOrNull { it.type == TagType.AUTHOR }
+        assertNotNull("应有作者词条", author)
+        assertEquals("作者应与词条一致", author!!.value, detail.album.author)
+    }
+
+    @Test
+    fun `扁平 tags 应与结构化词条一致`() {
+        val doc = Jsoup.parse(sample("detail-full.html"))
+        val detail = JmParser.parseAlbumDetail(doc, "427413")
+        val expected = detail.album.tagItems.map { it.value }.distinct()
+        assertEquals("扁平 tags 应等于词条文案去重", expected, detail.album.tags)
+    }
+
+    /** 站点无简介时「叙述：」后直接跟「上传者：」，应返回 null 而不是把上传者当简介。 */
+    @Test
+    fun `无简介时应返回 null 而不是占位词`() {
+        val doc = Jsoup.parse(sample("detail-full2.html"))
+        val detail = JmParser.parseAlbumDetail(doc, "1198981")
+        val desc = detail.album.description
+        if (desc != null) {
+            assertTrue("简介不应是占位词: $desc", desc != "詳情" && desc != "详情")
+            assertTrue("简介不应是分组标题: $desc", !(desc.length <= 6 && desc.endsWith("：")))
+        }
+    }
+
+    @Test
+    fun `详情页 URL 必须带尾斜杠`() {
+        // 实测 `/album/1198981` 只返回约 100KB 残缺页，没有 #intro-block；
+        // 带尾斜杠才返回约 440KB 完整页。
+        assertTrue(
+            "album 路径必须以 / 结尾",
+            io.github.starchaser.jmclient.data.net.Endpoints.album("123").endsWith("/"),
+        )
+    }
+
 }

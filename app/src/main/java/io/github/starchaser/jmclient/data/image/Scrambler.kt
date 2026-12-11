@@ -169,11 +169,19 @@ object JmImage {
      * 由 CacheManager 按档位下发预算。
      * 只改阈值，不动已缓存的图；下次 put 时按新阈值淘汰。
      */
+    /**
+     * 由 CacheManager 下发预算。
+     *
+     * REQ-08：本次运行期间**永不淘汰**，所以调用方传 Int.MAX_VALUE/2
+     * （等于不设条目上限），只用字节上限兜底防 OOM。
+     * 这里保留 coerceAtLeast 只是防误传 0，不做运行期裁剪。
+     */
     fun configure(maxEntries: Int, maxBytes: Long) {
         synchronized(cacheLock) {
             cacheMaxEntries = maxEntries.coerceAtLeast(4)
             cacheMaxBytes = maxBytes.coerceAtLeast(16L shl 20)
-            evictLocked()
+            // 故意不调 evictLocked()：本次运行不淘汰，
+            // 滑走再滑回的封面必须还在内存里。
         }
     }
 
@@ -201,7 +209,9 @@ object JmImage {
         if (cache.containsKey(url)) return@synchronized
         cache[url] = bmp
         cacheBytes += size
-        evictLocked()
+        // REQ-08：本次运行不淘汰。内存增长由 maxBytes 硬顶兜底，
+        // 超过硬顶才淘汰最久未用的（防止 OOM 闪退优先于「永不删」）。
+        if (cacheBytes > cacheMaxBytes) evictLocked()
     }
 
     /**

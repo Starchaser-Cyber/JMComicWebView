@@ -21,7 +21,9 @@ class JmApplication : Application() {
         super.onCreate()
         JmHttp.init(this)
 
-        // 缓存：建目录、扫过期文件、把用户上次选的档位应用上去
+        // 缓存（REQ-08）：
+        //  init 内部生成新的 sessionId，并删掉上一次运行留下的缓存；
+        //  本次运行期间不再有任何自动淘汰。
         CacheManager.init(this)
         val store = LocalStore(this)
         CacheManager.applyTier(CacheTier.of(store.cacheTier))

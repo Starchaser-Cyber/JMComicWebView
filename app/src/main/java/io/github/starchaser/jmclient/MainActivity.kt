@@ -25,7 +25,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -101,6 +104,32 @@ private fun AppRoot(
     // WebView 登录成功后自增，触发账号页重新拉取
     var accountRefresh by remember { mutableIntStateOf(0) }
 
+    // 收藏同步引擎（REQ-04 / REQ-05）：登录后拉云端 + 推本地待同步项
+    val syncEngine = remember {
+        io.github.starchaser.jmclient.data.sync.SyncEngine(repo.account, store)
+    }
+    // 同步结果提示
+    val appCtx = androidx.compose.ui.platform.LocalContext.current
+    var syncToast by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(syncToast) {
+        val msg = syncToast
+        if (msg != null) {
+            android.widget.Toast
+                .makeText(appCtx, msg, android.widget.Toast.LENGTH_SHORT)
+                .show()
+            syncToast = null
+        }
+    }
+    val syncScope = rememberCoroutineScope()
+    /** 登录成功后调用：跑一次完整同步 */
+    val runSyncAfterLogin: () -> Unit = {
+        syncScope.launch {
+            val r = syncEngine.syncAll()
+            syncToast = r.message
+            accountRefresh++
+        }
+    }
+
     // 通知中心：更新和公告会往这里写
     val notificationCenter = remember { NotificationCenter(store) }
     var notifRefresh by remember { mutableIntStateOf(0) }
@@ -116,6 +145,8 @@ private fun AppRoot(
         onOpenLink = { url -> nav.push(Route.Web(url, "活动")) },
     )
     LaunchedEffect(Unit) { popup.onAppStart() }
+    // 公告每 5 分钟轮询一次（REQ-09）：后台改了公告不用重启 App 也能收到通知
+    LaunchedEffect(Unit) { popup.startAnnouncementPolling() }
 
     // 返回键：有页面栈先出栈，否则在非首页 tab 时回到首页 tab
     BackHandler(enabled = nav.canGoBack) { nav.pop() }
@@ -132,7 +163,8 @@ private fun AppRoot(
                 onOpenAlbum = { id, t -> nav.push(Route.Detail(id, t)) },
                 onOpenWeb = { nav.push(Route.Web(repo.activeMirror, "验证")) },
                 onOpenComments = { nav.push(Route.Comments(r.albumId, r.title ?: "评论")) },
-                onOpenTag = { tag -> nav.push(Route.SearchWithKeyword(tag)) },
+                onOpenTag = { kw, scope -> nav.push(Route.SearchWithKeyword(kw, scope)) },
+                syncEngine = syncEngine,
             )
 
             is Route.Reader -> ReaderScreen(
@@ -199,8 +231,16 @@ private fun AppRoot(
                 repo = repo,
                 store = store,
                 initialKeyword = r.keyword,
+                initialScope = r.scope,
                 onOpenAlbum = { a -> nav.push(Route.Detail(a.id, a.title)) },
                 onOpenWeb = { nav.push(Route.Web(repo.activeMirror, "验证")) },
+                onAlbumNotFound = { id -> nav.push(Route.AlbumNotFound(id)) },
+            )
+
+            is Route.AlbumNotFound -> io.github.starchaser.jmclient.ui.detail.AlbumNotFoundScreen(
+                albumId = r.albumId,
+                onBack = { nav.pop() },
+                onSearchByKeyword = { kw -> nav.push(Route.SearchWithKeyword(kw)) },
             )
 
             is Route.Web -> WebViewScreen(
@@ -213,6 +253,8 @@ private fun AppRoot(
                         // 登录流程：退掉 WebView 和 Login 两层，回到账号页
                         nav.pop()
                         nav.pop()
+                        // 登录成功后自动同步：推本地待同步项 + 拉云端收藏
+                        runSyncAfterLogin()
                     }
                 },
             )
@@ -231,6 +273,8 @@ private fun AppRoot(
                 onSuccess = {
                     accountRefresh++
                     nav.pop()
+                    // 账密登录成功同样跑一次同步
+                    runSyncAfterLogin()
                 },
                 // 网页登录成功后要连退两层（WebView + Login），回到账号页
                 onOpenWebLogin = { nav.push(Route.Web(loginUrl, "网页登录", isLogin = true)) },
@@ -293,6 +337,7 @@ private fun AppRoot(
                     },
                     onBack = { nav.pop() },
                     onOpenAlbum = { a -> nav.push(Route.Detail(a.id, a.title)) },
+                    syncEngine = syncEngine,
                 )
             }
 
@@ -357,6 +402,10 @@ private fun MainScaffold(
     accountRefresh: Int,
     unreadCount: Int = 0,
 ) {
+    // 书架页也要用同步引擎。SyncEngine 无状态，这里各建一个实例互不影响。
+    val syncEngine = remember {
+        io.github.starchaser.jmclient.data.sync.SyncEngine(repo.account, store)
+    }
     // 返回键：在非首页 tab 时先回到首页，而不是直接退出应用
     BackHandler(enabled = nav.tab != MainTab.Home) { nav.selectTab(MainTab.Home) }
     Scaffold(
@@ -418,6 +467,7 @@ private fun MainScaffold(
                     store = store,
                     onOpenAlbum = { a -> nav.push(Route.Detail(a.id, a.title)) },
                     onOpenWeb = { nav.push(Route.Web(repo.activeMirror, "验证")) },
+                    onAlbumNotFound = { id -> nav.push(Route.AlbumNotFound(id)) },
                 )
 
                 // 书架：本机数据（收藏/历史/下载），未登录也可用
@@ -427,6 +477,7 @@ private fun MainScaffold(
                     initialTab = 0,
                     onBack = null,
                     onOpenAlbum = { a -> nav.push(Route.Detail(a.id, a.title)) },
+                    syncEngine = syncEngine,
                 )
 
                 MainTab.Me -> AccountScreen(

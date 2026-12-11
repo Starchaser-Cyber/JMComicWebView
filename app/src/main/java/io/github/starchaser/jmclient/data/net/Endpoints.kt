@@ -29,7 +29,14 @@ object Endpoints {
     fun tagSearch(tag: String, page: Int = 1): String =
         "/search/photos?search_query=${java.net.URLEncoder.encode(tag, "UTF-8")}&main_tag=3&page=$page"
 
-    fun album(id: String): String = "/album/$id"
+    /**
+     * 详情页。
+     *
+     * 尾斜杠不能省：实测 `/album/1198981`（无尾斜杠）只返回约 100KB 的残缺页，
+     * 里面没有 `#intro-block`，词条、简介、章节全部缺失；
+     * 带尾斜杠才返回约 440KB 的完整页（2026-12-11 实测）。
+     */
+    fun album(id: String): String = "/album/$id/"
 
     /** 章节页。站点用 /photo/{id}，不是 /chapter/{id} */
     fun photo(id: String): String = "/photo/$id"

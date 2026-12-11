@@ -78,6 +78,14 @@ fun SearchScreen(
     onOpenAlbum: (Album) -> Unit,
     onOpenWeb: () -> Unit,
     initialKeyword: String = "",
+    /**
+     * 初始搜索范围（详情页点词条跳转时带上）。
+     * 取值见 TagType.scope：works / author / tag / actor / all。
+     * 认不出的一律回退「作品」，避免落到不存在的范围。
+     */
+    initialScope: String = "",
+    /** 漫画号不存在时回调（REQ-07） */
+    onAlbumNotFound: (String) -> Unit = {},
 ) {
     var keyword by remember { mutableStateOf(initialKeyword) }
     var results by remember { mutableStateOf<List<Album>>(emptyList()) }
@@ -86,7 +94,18 @@ fun SearchScreen(
     var error by remember { mutableStateOf<AppError?>(null) }
     var searched by remember { mutableStateOf(false) }
     var history by remember { mutableStateOf(store.searchHistory()) }
-    var scope by remember { mutableStateOf(SearchScope.Work) }
+    var scope by remember {
+        mutableStateOf(
+            when (initialScope) {
+                "works" -> SearchScope.Work
+                "author" -> SearchScope.Author
+                "tag" -> SearchScope.Tag
+                "actor" -> SearchScope.Actor
+                "site" -> SearchScope.Site
+                else -> SearchScope.Work
+            }
+        )
+    }
     var order by remember { mutableStateOf(SortOrder.Latest) }
     var page by remember { mutableStateOf(1) }
     var totalPage by remember { mutableStateOf(1) }
@@ -145,10 +164,22 @@ fun SearchScreen(
                 try {
                     val detail = repo.album(id)
                     onOpenAlbum(detail.album)
-                } catch (_: Throwable) {
-                    // 编号无效：回落成关键词搜索并提示
-                    jmIdHint = false
-                    runSearch(1, append = false)
+                } catch (e: Throwable) {
+                    // 区分错误类型，不能一律回落关键词搜索：
+                    //  - 编号确实不存在 → 独立「未找到」页面（REQ-07）
+                    //  - 网络/超时/Cloudflare → 普通错误态，可重试，不误报「未找到」
+                    val appError = (e as? io.github.starchaser.jmclient.data.repo.RepoException)?.error
+                    when (appError) {
+                        is AppError.AlbumNotFound -> onAlbumNotFound(id)
+                        is AppError.Cloudflare,
+                        is AppError.Offline,
+                        is AppError.Timeout -> error = appError
+                        else -> {
+                            // 解析失败等其它情况：按关键词搜索兜底
+                            jmIdHint = false
+                            runSearch(1, append = false)
+                        }
+                    }
                 } finally {
                     loading = false
                 }

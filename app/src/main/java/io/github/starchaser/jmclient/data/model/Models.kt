@@ -2,6 +2,82 @@ package io.github.starchaser.jmclient.data.model
 
 import kotlinx.serialization.Serializable
 
+/**
+ * 词条类型。
+ *
+ * 对应站点详情页 `#intro-block` 里 `<span data-type="...">` 的取值，
+ * 2026-12-11 抓真实页面核实：works / actor / tags / author。
+ * UPLOADER（上传者）不是 data-type，是 h2_info 后的纯文本，单独处理。
+ */
+@Serializable
+enum class TagType {
+    /** 作品 */
+    WORKS,
+    /** 登场人物 */
+    ACTOR,
+    /** 分类标签 */
+    TAGS,
+    /** 作者 */
+    AUTHOR,
+    /** 上传者 */
+    UPLOADER,
+    ;
+
+    /** 展示用分组标题，与站点文案保持一致 */
+    val label: String
+        get() = when (this) {
+            WORKS -> "作品"
+            ACTOR -> "登场人物"
+            TAGS -> "分类标签"
+            AUTHOR -> "作者"
+            UPLOADER -> "上传者"
+        }
+
+    /** 点击词条后搜索页应选的范围 */
+    val scope: String
+        get() = when (this) {
+            WORKS -> "works"
+            ACTOR -> "actor"
+            TAGS -> "tag"
+            AUTHOR -> "author"
+            UPLOADER -> "all"
+        }
+}
+
+/**
+ * 一个词条。
+ *
+ * [query] 是站点搜索参数原值（`/search/photos?search_query=` 后面的部分），
+ * 点击跳转时直接用它当关键词，避免展示文案与搜索词不一致。
+ */
+@Serializable
+data class TagItem(
+    val type: TagType,
+    val value: String,
+    val query: String = value,
+)
+
+/**
+ * 收藏的同步状态（REQ-05）。
+ *
+ * 未登录时收藏只写本地（LOCAL_ONLY）；登录后推送到站点账号。
+ * 断网或推送失败时保留 PENDING_*，下次同步重试，不丢数据。
+ */
+@Serializable
+enum class SyncState {
+    /** 本地新增，尚未同步（未登录时收藏的） */
+    LOCAL_ONLY,
+
+    /** 已在站点账号里，两边一致 */
+    SYNCED,
+
+    /** 待上传：本地有、云端无，等待推送 */
+    PENDING_UPLOAD,
+
+    /** 待删除：本地已取消收藏，云端还没删 */
+    PENDING_REMOVE,
+}
+
 /** 一部作品（相册）的摘要信息 */
 @Serializable
 data class Album(
@@ -10,6 +86,14 @@ data class Album(
     val author: String? = null,
     val cover: String? = null,
     val tags: List<String> = emptyList(),
+    /**
+     * 结构化词条。
+     *
+     * 1.1 之前只有扁平的 [tags]，且解析器抓错了选择器（见 JmParser.parseAlbumDetail）。
+     * 本字段是 1.2 新增；旧数据反序列化时为 emptyList()，UI 会从 [tags] 兜底，
+     * 所以改类型不会破坏本地已存的收藏/历史。
+     */
+    val tagItems: List<TagItem> = emptyList(),
     val description: String? = null,
     val chapterCount: Int = 0,
     val updateText: String? = null,
@@ -20,6 +104,11 @@ data class Album(
     val category: String? = null,
     /** 分类角标底色（站点 inline style 给的十六进制，如 #ff7a00） */
     val categoryColor: String? = null,
+    /**
+     * 同步状态。旧数据反序列化时为默认的 [SyncState.LOCAL_ONLY]，
+     * 首次登录同步时会被云端数据校正。
+     */
+    val syncState: SyncState = SyncState.LOCAL_ONLY,
 )
 
 /** 章节 */
@@ -236,5 +325,15 @@ sealed class AppError(val message: String) {
     object LoginExpired : AppError("登录已过期，请重新登录")
     object NotLoggedIn : AppError("需要登录后才能使用")
     class Parse(val where: String) : AppError("页面解析失败（$where），站点可能已改版")
+
+    /**
+     * 作品编号不存在（REQ-07）。
+     *
+     * 实测站点对不存在的编号返回 HTTP 200 + 普通页面（不是 404），
+     * 页面里没有 `#intro-block` 也没有 `album_id`，
+     * 所以只能靠结构判定，不能靠状态码。
+     * 与网络错误严格区分：断网/超时/Cloudflare 不会走到这里。
+     */
+    class AlbumNotFound(val albumId: String) : AppError("未找到编号 JM$albumId")
     class Unknown(val detail: String?) : AppError(detail ?: "未知错误")
 }
