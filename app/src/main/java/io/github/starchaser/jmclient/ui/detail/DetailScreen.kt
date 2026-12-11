@@ -92,6 +92,7 @@ fun DetailScreen(
     onOpenAlbum: (String, String) -> Unit,
     onOpenWeb: () -> Unit,
     onOpenComments: () -> Unit = {},
+    onOpenTag: (String) -> Unit = {},
 ) {
     // 详情走 ViewModel：返回再进来直接命中缓存，不重新拉
     val vm: DetailViewModel = viewModel(
@@ -161,6 +162,7 @@ fun DetailScreen(
                     onRead = onRead,
                     onOpenAlbum = onOpenAlbum,
                     onOpenComments = onOpenComments,
+                    onOpenTag = onOpenTag,
                     lastChapter = store.progress(albumId),
                 )
             }
@@ -175,6 +177,7 @@ private fun DetailContent(
     onRead: (Chapter) -> Unit,
     onOpenAlbum: (String, String) -> Unit,
     onOpenComments: () -> Unit,
+    onOpenTag: (String) -> Unit = {},
 ) {
     val album = detail.album
     // 三个标签页：介绍 / 目录 / 评论。目录是默认页，
@@ -349,7 +352,7 @@ private fun DetailContent(
                 }
                 if (album.tags.isNotEmpty()) {
                     item {
-                        FlowTags(album.tags, onOpenAlbum)
+                        FlowTags(album.tags, onOpenTag)
                         Spacer(Modifier.height(16.dp))
                     }
                 }
@@ -520,9 +523,9 @@ private fun SelectableText(text: String, color: androidx.compose.ui.graphics.Col
     )
 }
 
-/** 标签横排，超出时横向滚动。 */
+/** 标签横排，超出时横向滚动。点击跳转搜索该标签。 */
 @Composable
-private fun FlowTags(tags: List<String>, onOpenAlbum: (String, String) -> Unit) {
+private fun FlowTags(tags: List<String>, onOpenTag: (String) -> Unit) {
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -531,6 +534,7 @@ private fun FlowTags(tags: List<String>, onOpenAlbum: (String, String) -> Unit) 
             Surface(
                 shape = RoundedCornerShape(50),
                 color = MaterialTheme.colorScheme.secondaryContainer,
+                onClick = { onOpenTag(t) },
             ) {
                 Text(
                     t,

@@ -118,6 +118,11 @@ class LocalStore(context: Context) {
         get() = sp.getBoolean(KEY_CAT_COLLAPSED, false)
         set(v) = sp.edit().putBoolean(KEY_CAT_COLLAPSED, v).apply()
 
+    /** 列表无限下滑，关闭时用翻页控件 */
+    var infiniteScroll: Boolean
+        get() = sp.getBoolean(KEY_INFINITE_SCROLL, true)
+        set(v) = sp.edit().putBoolean(KEY_INFINITE_SCROLL, v).apply()
+
     var dynamicColor: Boolean
         get() = sp.getBoolean(KEY_DYNAMIC, false)
         set(v) = sp.edit().putBoolean(KEY_DYNAMIC, v).apply()
@@ -279,6 +284,7 @@ class LocalStore(context: Context) {
         private const val P_DRAFT = "draft_"
         private const val KEY_DOWNLOAD = "downloads"
         private const val KEY_CAT_COLLAPSED = "category_filters_collapsed"
+        private const val KEY_INFINITE_SCROLL = "infinite_scroll"
         private const val KEY_CACHE_TIER = "cache_tier"
         private const val KEY_CACHE_ON = "cache_enabled"
         private const val KEY_GRID_COLUMNS = "grid_columns"

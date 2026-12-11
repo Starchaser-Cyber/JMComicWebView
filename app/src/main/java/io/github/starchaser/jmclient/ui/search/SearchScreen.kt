@@ -41,6 +41,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -76,8 +77,9 @@ fun SearchScreen(
     store: LocalStore,
     onOpenAlbum: (Album) -> Unit,
     onOpenWeb: () -> Unit,
+    initialKeyword: String = "",
 ) {
-    var keyword by remember { mutableStateOf("") }
+    var keyword by remember { mutableStateOf(initialKeyword) }
     var results by remember { mutableStateOf<List<Album>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var loadingMore by remember { mutableStateOf(false) }
@@ -122,12 +124,43 @@ fun SearchScreen(
         }
     }
 
+    // 漫画号直达提示："JM1196553" 这类编号
+    var jmIdHint by remember { mutableStateOf(false) }
+    val jmIdPattern = remember { Regex("(?i)^jm\\d+$") }
+
     fun doSearch() {
-        if (keyword.isBlank()) return
-        store.addSearch(keyword)
+        val q = keyword.trim()
+        if (q.isBlank()) return
+        store.addSearch(q)
         history = store.searchHistory()
         keyboard?.hide()
+        // 漫画号：JM + 数字，直达详情页
+        val m = jmIdPattern.matchEntire(q)
+        if (m != null) {
+            val id = q.substring(2) // 去掉 "JM"
+            scopeJob.launch {
+                loading = true
+                error = null
+                searched = true
+                try {
+                    val detail = repo.album(id)
+                    onOpenAlbum(detail.album)
+                } catch (_: Throwable) {
+                    // 编号无效：回落成关键词搜索并提示
+                    jmIdHint = false
+                    runSearch(1, append = false)
+                } finally {
+                    loading = false
+                }
+            }
+            return
+        }
         runSearch(1, append = false)
+    }
+
+    // 从词条跳转进来时自动搜索（须放在 doSearch 定义之后）
+    LaunchedEffect(initialKeyword) {
+        if (initialKeyword.isNotBlank()) doSearch()
     }
 
     Scaffold(
@@ -137,8 +170,11 @@ fun SearchScreen(
                 title = {
                     OutlinedTextField(
                         value = keyword,
-                        onValueChange = { keyword = it },
-                        placeholder = { Text("搜索作品 / 作者 / 标签", style = MaterialTheme.typography.bodySmall) },
+                        onValueChange = {
+                            keyword = it
+                            jmIdHint = jmIdPattern.matchEntire(it.trim()) != null
+                        },
+                        placeholder = { Text("搜索作品 / 作者 / 标签，或输入 JM 编号", style = MaterialTheme.typography.bodySmall) },
                         singleLine = true,
                         shape = RoundedCornerShape(24.dp),
                         modifier = Modifier.fillMaxWidth(),
@@ -162,6 +198,7 @@ fun SearchScreen(
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             when {
+                jmIdHint -> EmptyBox("检测到漫画号，点搜索/回车直接打开该漫画")
                 loading -> LoadingBox()
                 error != null -> ErrorBox(error = error!!, onRetry = { runSearch(1, false) }, onOpenWeb = onOpenWeb)
                 !searched -> {

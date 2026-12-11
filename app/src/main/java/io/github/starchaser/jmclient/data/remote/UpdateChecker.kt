@@ -26,7 +26,10 @@ object UpdateChecker {
         }
         store.lastUpdateCheck = now
 
-        val isNew = meta.versionCode > BuildConfig.VERSION_CODE
+        // 首个正式版保护：必须 versionCode 更大 AND apkUrl 非空才提示。
+        // 否则 release-meta 里 versionCode 是占位值但没下载地址时，
+        // 会误弹「新版本可用」（1.0.0 真机就是这个 bug）。
+        val isNew = meta.versionCode > BuildConfig.VERSION_CODE && meta.apkUrl.isNotBlank()
         return if (isNew) UpdateInfo(meta, true) else null
     }
 }

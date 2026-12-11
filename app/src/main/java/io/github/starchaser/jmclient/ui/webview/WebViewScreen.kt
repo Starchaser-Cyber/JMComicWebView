@@ -27,11 +27,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 
@@ -45,7 +47,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 /** 允许在 App 内 WebView 打开的域名白名单 */
 private val ALLOWED_HOSTS = listOf(
     "18comic.vip", "18comic.org", "18comic.art", "18comic-god.club",
-    "jmcomic1.me", "jmcomic.me", "cdn-msp.18comic.org", "cdn-msp3.18comic.vip",
+    "jmcomic1.me", "jmcomic.me", "jmcomic-zzz.one",
+    "hanime1.me", "18comic.net",
+    "cdn-msp.18comic.org", "cdn-msp3.18comic.vip",
 )
 
 private fun isAllowedHost(url: String): Boolean {
@@ -141,6 +145,30 @@ fun WebViewScreen(
         }
     }
 
+    // 定时轮询登录态：站点可能是 AJAX 提交登录（页面不跳转），
+    // 这时 onPageFinished 不会触发，必须靠轮询 Cookie 才能发现登录成功。
+    // 只在未完成登录时轮询，成功后自动停止，不浪费资源。
+    LaunchedEffect(url) {
+        while (!loggedIn) {
+            delay(1500L)
+            checkLogin(webView) { ok ->
+                if (ok) {
+                    CookieManager.getInstance().flush()
+                    onLoginSuccess?.invoke()
+                }
+            }
+        }
+    }
+
+    // WebView 版本过低提示：真机 WebView 114 过不了 Cloudflare，
+    // 需要 120+。检测到这里给用户明确提示，别让验证无限转圈。
+    val webViewVersion = remember {
+        try {
+            @Suppress("DEPRECATION")
+            android.webkit.WebView.getCurrentWebViewPackage()?.versionName ?: ""
+        } catch (_: Throwable) { "" }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -154,6 +182,15 @@ fun WebViewScreen(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary,
                             )
+                        } else if (webViewVersion.isNotBlank()) {
+                            val major = webViewVersion.substringBefore('.').toIntOrNull() ?: 0
+                            if (major in 1..119) {
+                                Text(
+                                    "WebView $webViewVersion 版本偏低，验证可能失败",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
                         }
                     }
                 },

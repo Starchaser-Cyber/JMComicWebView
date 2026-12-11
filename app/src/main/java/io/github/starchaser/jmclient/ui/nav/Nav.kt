@@ -12,6 +12,7 @@ sealed interface Route {
     data object Home : Route
     data object Category : Route
     data object Search : Route
+    data class SearchWithKeyword(val keyword: String) : Route
     data object Shelf : Route
     data object Me : Route
     data object Settings : Route

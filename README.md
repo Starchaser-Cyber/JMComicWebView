@@ -17,15 +17,19 @@ JMComic+ 是一个使用 Kotlin 开发的 Android 客户端，用于浏览、搜
 
 ## 📱 应用截图
 
-真机截图（深色模式）。
+Windows 模拟器截图（统一 1080×2400，已去除状态栏），覆盖 1.1 新增功能。
 
-| 分类 | 登录 | 通知中心 |
+| 首页 | 分类 | 详情 |
 | --- | --- | --- |
-| ![分类](docs/screenshots/phone-category-dark.jpg) | ![登录](docs/screenshots/phone-login-dark.jpg) | ![通知](docs/screenshots/phone-notification-dark.jpg) |
+| ![首页](docs/screenshots/home.png) | ![分类](docs/screenshots/category.png) | ![详情](docs/screenshots/detail.png) |
 
-| 公告详情 | 首页 | 阅读器 |
+| 阅读器 | 搜索（漫画号直达） | 书架 |
 | --- | --- | --- |
-| ![公告](docs/screenshots/phone-announcement-dark.jpg) | ![首页](docs/screenshots/z-01-home.png) | ![阅读器](docs/screenshots/z-10-reader-clean.png) |
+| ![阅读器](docs/screenshots/reader.png) | ![搜索](docs/screenshots/search.png) | ![书架](docs/screenshots/shelf.png) |
+
+| 设置 | 通知详情 |
+| --- | --- |
+| ![设置](docs/screenshots/settings.png) | ![通知详情](docs/screenshots/notification.png) |
 
 ## 📜 目前做了什么
 

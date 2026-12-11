@@ -97,7 +97,27 @@ fun CategoryScreen(
     var page by remember { mutableStateOf(1) }
     var totalPage by remember { mutableStateOf(1) }
     var reloadKey by remember { mutableStateOf(0) }
+    // 跳页请求：非 null 时拉指定整页替换列表（区别于底部累加的预取）
+    var jumpTo by remember { mutableStateOf<Int?>(null) }
     val gridState = rememberLazyGridState()
+
+    LaunchedEffect(jumpTo) {
+        val target = jumpTo ?: return@LaunchedEffect
+        jumpTo = null
+        if (target < 1 || target > totalPage || target == page) return@LaunchedEffect
+        loading = true
+        try {
+            val r = activeTag?.let { repo.byTag(it, target) }
+                ?: repo.category(type, sort, range, target)
+            albums = r.albums
+            totalPage = r.totalPage
+            page = target
+            gridState.scrollToItem(0)
+        } catch (_: Throwable) {
+        } finally {
+            loading = false
+        }
+    }
 
     // 热门标签只在首次进页面时拉一次
     LaunchedEffect(Unit) {
@@ -128,7 +148,7 @@ fun CategoryScreen(
         derivedStateOf {
             val last = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
             last >= albums.size - 3 && albums.isNotEmpty() &&
-                page < totalPage && !loading && !loadingMore
+                page < totalPage && !loading && !loadingMore && store.infiniteScroll
         }
     }
     LaunchedEffect(shouldLoadMore) {
@@ -283,6 +303,24 @@ fun CategoryScreen(
                         items(albums, key = { it.id }) { a ->
                             AlbumCard(album = a, onClick = { onOpenAlbum(a) })
                         }
+                        // 翻页控件：无限下滑关闭时显示；开启时底部只显示加载状态
+                        item(key = "page_footer") {
+                            PageFooter(
+                                page = page,
+                                totalPage = totalPage,
+                                loading = loadingMore,
+                                infinite = store.infiniteScroll,
+                                onPrev = { if (page > 1) jumpTo = page - 1 },
+                                onNext = {
+                                    // 下一页用累加预取（保留已加载内容），跳页用 jumpTo
+                                    if (page < totalPage && !loadingMore) {
+                                        jumpTo = page + 1
+                                    }
+                                },
+                                onJump = { target -> jumpTo = target },
+                                onToggleInfinite = { store.infiniteScroll = it },
+                            )
+                        }
                     }
                 }
             }
@@ -357,4 +395,95 @@ private fun LabelText(text: String) {
         color = LocalStatusColors.current.textTertiary,
         modifier = Modifier.padding(start = 12.dp, top = 12.dp, bottom = 4.dp),
     )
+}
+
+/** 列表底部分页控件：无限下滑开关 + 上一页/页码/下一页 + 跳页输入。 */
+@Composable
+private fun PageFooter(
+    page: Int,
+    totalPage: Int,
+    loading: Boolean,
+    infinite: Boolean,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onJump: (Int) -> Unit,
+    onToggleInfinite: (Boolean) -> Unit,
+) {
+    var jumpText by remember { mutableStateOf("") }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (loading) {
+            androidx.compose.material3.CircularProgressIndicator(
+                modifier = Modifier.size(22.dp),
+                strokeWidth = 2.dp,
+            )
+        }
+        // 无限下滑开关
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                "无限下滑",
+                style = MaterialTheme.typography.labelMedium,
+                color = LocalStatusColors.current.textTertiary,
+            )
+            androidx.compose.material3.Switch(
+                checked = infinite,
+                onCheckedChange = onToggleInfinite,
+                modifier = Modifier.height(24.dp),
+            )
+        }
+        if (!infinite) {
+            // 翻页控件
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                androidx.compose.material3.OutlinedButton(onClick = onPrev, enabled = page > 1) {
+                    Text("上一页")
+                }
+                Text(
+                    "$page / $totalPage",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                )
+                androidx.compose.material3.OutlinedButton(
+                    onClick = onNext,
+                    enabled = page < totalPage,
+                ) { Text("下一页") }
+            }
+            // 跳页
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                androidx.compose.material3.OutlinedTextField(
+                    value = jumpText,
+                    onValueChange = { jumpText = it.filter { c -> c.isDigit() } },
+                    label = { Text("跳到第几页") },
+                    singleLine = true,
+                    modifier = Modifier.width(140.dp),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
+                    ),
+                )
+                androidx.compose.material3.Button(onClick = {
+                    jumpText.toIntOrNull()?.let { onJump(it) }
+                    jumpText = ""
+                }) { Text("跳转") }
+            }
+        } else {
+            Text(
+                "下滑到底自动加载下一页",
+                style = MaterialTheme.typography.labelSmall,
+                color = LocalStatusColors.current.textTertiary,
+            )
+        }
+    }
 }

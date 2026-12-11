@@ -21,6 +21,10 @@ data class AppNotification(
     val link: String = "",
     val timestamp: Long,
     var read: Boolean = false,
+    /** announcement / update / promo / web，决定点击行为 */
+    val type: String = "announcement",
+    /** 更新通知对应的版本号，用于清理失效项 */
+    val versionCode: Int = 0,
 )
 
 class NotificationCenter(private val store: LocalStore) {
@@ -42,16 +46,32 @@ class NotificationCenter(private val store: LocalStore) {
         content: String,
         link: String = "",
         id: String = System.currentTimeMillis().toString(),
+        type: String = "announcement",
+        versionCode: Int = 0,
     ) {
         val list = notifications().toMutableList()
         // 同 id 去重（比如同一版本不重复插）
         list.removeAll { it.id == id }
         list.add(
             0,
-            AppNotification(id, title, content, link, System.currentTimeMillis(), false),
+            AppNotification(id, title, content, link, System.currentTimeMillis(), false, type, versionCode),
         )
         if (list.size > 100) list.subList(100, list.size).clear()
         store.notificationsJson = json.encodeToString(list)
+    }
+
+    /**
+     * 清理失效的旧更新通知。
+     * 1.0.0 开发期残留的「新版本可用 · 2.2.0」就是这类：
+     * type=update 且 versionCode <= 当前版本，或 id 带 update- 但版本不新。
+     */
+    fun pruneStaleUpdates(currentVersion: Int) {
+        val list = notifications().filterNot { n ->
+            (n.type == "update" || n.id.startsWith("update-")) && n.versionCode <= currentVersion
+        }
+        if (list.size != notifications().size) {
+            store.notificationsJson = json.encodeToString(list)
+        }
     }
 
     fun markRead(id: String) {

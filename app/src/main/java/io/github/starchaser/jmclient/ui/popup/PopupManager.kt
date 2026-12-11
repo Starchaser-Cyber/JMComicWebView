@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
+import io.github.starchaser.jmclient.BuildConfig
 import io.github.starchaser.jmclient.data.remote.*
 import io.github.starchaser.jmclient.data.store.LocalStore
 import kotlinx.coroutines.*
@@ -32,6 +33,8 @@ class PopupManager(
         data class Downloading(val meta: RemoteMeta, val progress: DownloadProgress) : State
         data class InstallReady(val meta: RemoteMeta, val file: java.io.File) : State
         data class PromoPopup(val promo: Promo) : State
+        /** 启动时自动弹的公告：窗口化，不当成全屏页面 */
+        data class AnnouncementPopup(val announcement: Announcement) : State
     }
 
     var state by mutableStateOf<State>(State.Idle)
@@ -46,6 +49,10 @@ class PopupManager(
     /** App 启动时调用：检查更新 + 公告 */
     fun onAppStart() {
         scope.launch {
+            // 先清掉历史遗留的失效更新通知（1.0.0 误报的那条）
+            notify.pruneStaleUpdates(BuildConfig.VERSION_CODE)
+            onNotifyChanged()
+
             val info = UpdateChecker.check(store, force = false)
             if (info != null && info.meta.versionCode != store.dismissedVersion) {
                 meta = info.meta
@@ -53,6 +60,8 @@ class PopupManager(
                     id = "update-${info.meta.versionCode}",
                     title = "新版本可用",
                     content = "${info.meta.versionName} 已发布，点击下载安装",
+                    type = "update",
+                    versionCode = info.meta.versionCode,
                 )
                 onNotifyChanged()
                 state = State.UpdatePrompt(info)
@@ -67,9 +76,11 @@ class PopupManager(
                 when {
                     ann != null && ann.title.isNotBlank() -> {
                         notify.add(id = "announcement-${ann.title.hashCode()}", title = ann.title,
-                            content = ann.content, link = ann.link)
+                            content = ann.content, link = ann.link,
+                            type = "announcement")
                         onNotifyChanged()
-                        onOpenAnnouncement(ann)
+                        // 启动公告改窗口化，不再 push 全屏页
+                        state = State.AnnouncementPopup(ann)
                     }
                     p != null && p.enabled -> state = State.PromoPopup(p)
                 }
@@ -118,6 +129,8 @@ class PopupManager(
     }
 
     fun dismissPromo() { state = State.Idle }
+
+    fun dismissAnnouncement() { state = State.Idle }
 
     fun dismissInstall() { state = State.Idle }
 

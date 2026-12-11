@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import io.github.starchaser.jmclient.ui.announcement.AnnouncementScreen
 import io.github.starchaser.jmclient.ui.popup.InstallReadyDialog
+import io.github.starchaser.jmclient.ui.popup.AnnouncementDialog
 import io.github.starchaser.jmclient.ui.popup.PopupManager
 import io.github.starchaser.jmclient.ui.popup.PromoDialog
 import io.github.starchaser.jmclient.ui.popup.UpdateDialog
@@ -131,6 +132,7 @@ private fun AppRoot(
                 onOpenAlbum = { id, t -> nav.push(Route.Detail(id, t)) },
                 onOpenWeb = { nav.push(Route.Web(repo.activeMirror, "验证")) },
                 onOpenComments = { nav.push(Route.Comments(r.albumId, r.title ?: "评论")) },
+                onOpenTag = { tag -> nav.push(Route.SearchWithKeyword(tag)) },
             )
 
             is Route.Reader -> ReaderScreen(
@@ -169,7 +171,18 @@ private fun AppRoot(
                     onClick = { n ->
                         notificationCenter.markRead(n.id)
                         notifRefresh++
-                        if (n.link.isNotBlank()) nav.push(Route.Web(n.link, n.title))
+                        when (n.type) {
+                            "update" -> popup.checkNow()
+                            "web" -> if (n.link.isNotBlank()) nav.push(Route.Web(n.link, n.title))
+                            else -> {
+                                // 公告类：有内容就打开公告详情，否则退回链接
+                                if (n.content.isNotBlank()) {
+                                    nav.push(Route.Announcement(n.title, n.content, n.link))
+                                } else if (n.link.isNotBlank()) {
+                                    nav.push(Route.Web(n.link, n.title))
+                                }
+                            }
+                        }
                     },
                     onMarkAllRead = {
                         notificationCenter.markAllRead()
@@ -181,6 +194,14 @@ private fun AppRoot(
                     },
                 )
             }
+
+            is Route.SearchWithKeyword -> io.github.starchaser.jmclient.ui.search.SearchScreen(
+                repo = repo,
+                store = store,
+                initialKeyword = r.keyword,
+                onOpenAlbum = { a -> nav.push(Route.Detail(a.id, a.title)) },
+                onOpenWeb = { nav.push(Route.Web(repo.activeMirror, "验证")) },
+            )
 
             is Route.Web -> WebViewScreen(
                 url = r.url,
@@ -312,6 +333,15 @@ private fun AppRoot(
                 promo = s.promo,
                 onDismiss = { popup.dismissPromo() },
                 onAction = { popup.promoAction() },
+            )
+            is PopupManager.State.AnnouncementPopup -> AnnouncementDialog(
+                announcement = s.announcement,
+                onDismiss = { popup.dismissAnnouncement() },
+                onOpenLink = {
+                    val link = s.announcement.link
+                    popup.dismissAnnouncement()
+                    if (link.isNotBlank()) nav.push(Route.Web(link, s.announcement.title))
+                },
             )
             PopupManager.State.Idle -> {}
         }
