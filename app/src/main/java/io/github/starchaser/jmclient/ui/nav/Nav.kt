@@ -68,11 +68,30 @@ class NavController {
     var tab by mutableStateOf(MainTab.Home)
         private set
 
-    private val stack = mutableStateListOf<Route>()
+    /**
+     * 路由栈。每个 push 进来的页面带一个自增 id，
+     * 作为 SaveableStateProvider 的 key。
+     * 用 Route.toString() 当 key 会让两个同名详情页串状态，所以必须用 id。
+     */
+    private data class Entry(val id: Long, val route: Route)
 
-    val current: Route get() = stack.lastOrNull() ?: tabRoute(tab)
+    private var nextId = 1L
+    private val stack = mutableStateListOf<Entry>()
+
+    /** 页面出栈时回调它的状态 key，交给 rememberSaveableStateHolder 释放保存的状态。 */
+    var onEntryRemoved: ((String) -> Unit)? = null
+
+    val current: Route get() = stack.lastOrNull()?.route ?: tabRoute(tab)
     val canGoBack: Boolean get() = stack.isNotEmpty()
     val depth: Int get() = stack.size
+
+    /**
+     * 当前页面稳定的状态 key：
+     * 栈顶页面用 Entry.id，tab 根页面用 "tab_<name>"。
+     * 返回时同一个 Entry 还在栈里，key 不变，保存的滚动位置才能还原。
+     */
+    val currentKey: String
+        get() = stack.lastOrNull()?.let { "entry_${it.id}" } ?: "tab_${tab.name}"
 
     private fun tabRoute(t: MainTab): Route = when (t) {
         MainTab.Home -> Route.Home
@@ -85,20 +104,26 @@ class NavController {
     /** 切 tab：清空回退栈，回到该 tab 的根。 */
     fun selectTab(t: MainTab) {
         tab = t
-        stack.clear()
+        clearStack()
     }
 
     fun push(route: Route) {
-        stack.add(route)
+        stack.add(Entry(nextId++, route))
     }
 
     fun pop(): Boolean {
         if (stack.isEmpty()) return false
-        stack.removeAt(stack.size - 1)
+        val e = stack.removeAt(stack.size - 1)
+        onEntryRemoved?.invoke("entry_${e.id}")
         return true
     }
 
     fun popToTop() {
+        clearStack()
+    }
+
+    private fun clearStack() {
+        for (e in stack) onEntryRemoved?.invoke("entry_${e.id}")
         stack.clear()
     }
 }

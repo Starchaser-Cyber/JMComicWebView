@@ -3,12 +3,14 @@ package io.github.starchaser.jmclient.ui.notification
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -29,6 +31,8 @@ fun NotificationScreen(
     onMarkAllRead: () -> Unit,
     onClear: () -> Unit,
 ) {
+    // 滚动位置跨页面保留：进详情再返回时停在原位置
+    val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -61,6 +65,7 @@ fun NotificationScreen(
 
         LazyColumn(
             Modifier.fillMaxSize().padding(pad),
+            state = listState,
             contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {

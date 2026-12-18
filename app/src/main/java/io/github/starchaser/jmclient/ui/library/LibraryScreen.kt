@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,6 +37,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -59,6 +62,9 @@ fun LibraryScreen(
     // 用 key 参与 remember，避免三个路由复用同一组合时 initialTab 被缓存
     var tab by remember(initialTab) { mutableIntStateOf(initialTab) }
     var refresh by remember { mutableIntStateOf(0) }
+    // 滚动位置跨页面保留：进详情再返回时停在原位置
+    val downloadsState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+    val gridState = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
 
     // 「待删除」的收藏仍留在存储里等同步，但不该显示给用户
     val favorites = remember(refresh) { store.visibleFavorites() }
@@ -163,6 +169,7 @@ fun LibraryScreen(
                         EmptyBox("还没有下载，在详情页点下载按钮")
                     } else {
                         androidx.compose.foundation.lazy.LazyColumn(
+                            state = downloadsState,
                             contentPadding = PaddingValues(12.dp),
                         ) {
                             items(downloads.size, key = { downloads[it].chapterId }) { idx ->
@@ -202,6 +209,7 @@ fun LibraryScreen(
                     EmptyBox(if (tab == 0) "还没有收藏，去首页逛逛" else "还没有浏览记录")
                 } else {
                     LazyVerticalGrid(
+                        state = gridState,
                         columns = GridCells.Fixed(3),
                         contentPadding = PaddingValues(12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),

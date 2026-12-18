@@ -14,27 +14,29 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -45,6 +47,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.starchaser.jmclient.data.image.JmAsyncImage
 import io.github.starchaser.jmclient.data.image.JmImage
 import io.github.starchaser.jmclient.data.model.AppError
@@ -56,8 +59,10 @@ import io.github.starchaser.jmclient.ui.component.ErrorBox
 import io.github.starchaser.jmclient.ui.component.LoadingBox
 import io.github.starchaser.jmclient.ui.vm.ReaderViewModel
 import io.github.starchaser.jmclient.ui.vm.VmFactory
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /** 阅读背景四档 */
 private fun readerBg(idx: Int): Color = when (idx) {
@@ -94,12 +99,34 @@ fun ReaderScreen(
     val bg = readerBg(store.readerBackground)
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
+    val pageCount = images?.urls?.size ?: 0
+    // 列表状态提升到这里：底部进度条拖拽时直接驱动 LazyColumn 滚动
+    val listState = rememberSaveable(saver = LazyListState.Saver) {
+        LazyListState(
+            firstVisibleItemIndex = currentPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0)),
+        )
+    }
+    // 进度条拖拽状态：拖拽期间禁止列表滚动回写滑块，否则会和手指打架
+    var sliderPos by remember { mutableFloatStateOf(0f) }
+    var dragging by remember { mutableStateOf(false) }
+    var seekJob by remember { mutableStateOf<Job?>(null) }
+    // 拖拽代数：只有最新一次拖拽的滚动任务才能解除闸门，避免被取消的旧任务回写
+    var dragGen by remember { mutableIntStateOf(0) }
 
-    // 恢复阅读进度（缓存命中也要走）
+    // 恢复阅读进度（缓存命中也要走）；列表已在别处则滚到恢复页
     LaunchedEffect(images?.chapterId) {
         if (images == null) return@LaunchedEffect
         val saved = store.progress(albumId)
-        if (saved != null && saved.first == chapterId) currentPage = saved.third
+        if (saved != null && saved.first == chapterId) {
+            currentPage = saved.third
+            val target = saved.third.coerceIn(0, (images!!.urls.size - 1).coerceAtLeast(0))
+            if (listState.firstVisibleItemIndex != target) listState.scrollToItem(target)
+        }
+    }
+
+    // 列表翻页时同步滑块位置（拖拽中不回写）
+    LaunchedEffect(currentPage) {
+        if (!dragging) sliderPos = currentPage.toFloat()
     }
 
     // 翻页即存进度
@@ -140,7 +167,7 @@ fun ReaderScreen(
                 // 多话作品只有第 1 话的 photo id 恰好等于 album id，
                 // 用 albumId 会让 60% 章节、88% 页面的块数算错，图片显示为错乱竖条。
                 aid = images!!.aid.ifBlank { albumId },
-                initialIndex = currentPage,
+                listState = listState,
                 onPageChanged = { currentPage = it },
                 onTap = { showBars = !showBars },
                 onSave = { url, idx -> saveImage(url, idx) },
@@ -230,13 +257,41 @@ fun ReaderScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Spacer(Modifier.height(6.dp))
-                    LinearProgressIndicator(
-                        progress = { (currentPage + 1).toFloat() / images!!.urls.size },
-                        color = MaterialTheme.colorScheme.primary,
-                        trackColor = Color.White.copy(alpha = 0.2f),
-                        modifier = Modifier.fillMaxWidth().height(3.dp),
-                    )
+                    Spacer(Modifier.height(2.dp))
+                    // 可拖拽进度条：松手后滚动到对应页，页码实时同步
+                    if (images!!.urls.size > 1) {
+                        Slider(
+                            value = sliderPos.coerceIn(0f, (images!!.urls.size - 1).toFloat()),
+                            onValueChange = { v ->
+                                seekJob?.cancel()
+                                dragGen++
+                                dragging = true
+                                sliderPos = v
+                            },
+                            onValueChangeFinished = {
+                                val last = (images!!.urls.size - 1).coerceAtLeast(0)
+                                val target = sliderPos.roundToInt().coerceIn(0, last)
+                                val gen = ++dragGen
+                                seekJob = scope.launch {
+                                    try {
+                                        listState.animateScrollToItem(target)
+                                    } finally {
+                                        // 只有最新一次拖拽的任务能解除闸门；
+                                        // 列表手势打断动画时 dragGen 未变，同样会解除
+                                        if (dragGen == gen) dragging = false
+                                    }
+                                }
+                            },
+                            valueRange = 0f..(images!!.urls.size - 1).coerceAtLeast(0).toFloat(),
+                            steps = (images!!.urls.size - 2).coerceAtLeast(0),
+                            colors = SliderDefaults.colors(
+                                thumbColor = MaterialTheme.colorScheme.primary,
+                                activeTrackColor = MaterialTheme.colorScheme.primary,
+                                inactiveTrackColor = Color.White.copy(alpha = 0.2f),
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             }
         }
@@ -248,15 +303,11 @@ private fun VerticalReader(
     urls: List<String>,
     scrambleId: String,
     aid: String,
-    initialIndex: Int,
+    listState: LazyListState,
     onPageChanged: (Int) -> Unit,
     onTap: () -> Unit,
     onSave: (String, Int) -> Unit,
 ) {
-    val listState = rememberLazyListState(
-        initialFirstVisibleItemIndex = initialIndex.coerceIn(0, (urls.size - 1).coerceAtLeast(0)),
-    )
-
     LaunchedEffect(listState) {
         snapshotFlow { listState.firstVisibleItemIndex }.collect { onPageChanged(it) }
     }

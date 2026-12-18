@@ -467,6 +467,26 @@ fun EmptyBox(text: String = "这里还没有内容", modifier: Modifier = Modifi
 }
 
 /**
+ * 列表底部「已经到底了」。
+ *
+ * 分类页滑到底后不再自动加载下一页，这里给出明确的终止反馈；
+ * 想刷新只能回到顶部下拉。文字用三级灰，不抢内容。
+ */
+@Composable
+fun EndOfList(modifier: Modifier = Modifier) {
+    Box(
+        modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 18.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "已经到底了",
+            style = MaterialTheme.typography.labelMedium,
+            color = LocalStatusColors.current.textTertiary,
+        )
+    }
+}
+
+/**
  * 分区标题 + 「查看更多」。
  *
  * 标题用 titleMedium 加粗，链接用强调色文字（不是琥珀底），

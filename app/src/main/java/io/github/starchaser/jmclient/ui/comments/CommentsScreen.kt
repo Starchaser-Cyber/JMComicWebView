@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,6 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,6 +81,8 @@ fun CommentsScreen(
     var errorText by remember { mutableStateOf<String?>(null) }
     var noMore by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    // 滚动位置跨页面保留：进回复/详情再返回时停在原位置
+    val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
 
     LaunchedEffect(albumId, page) {
         loading = true
@@ -227,7 +231,7 @@ fun CommentsScreen(
             when {
                 loading -> LoadingBox()
                 comments.isEmpty() -> EmptyBox("还没有评论，来发第一条")
-                else -> LazyColumn(contentPadding = PaddingValues(vertical = 8.dp)) {
+                else -> LazyColumn(state = listState, contentPadding = PaddingValues(vertical = 8.dp)) {
                     items(comments, key = { it.id }) { c ->
                         CommentRow(
                             comment = c,

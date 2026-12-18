@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,6 +37,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -141,24 +143,29 @@ fun HomeScreen(
                     onOpenWeb = onOpenWeb,
                 )
                 sections.isEmpty() -> EmptyBox("没有取到内容")
-                else -> LazyColumn(
-                    contentPadding = PaddingValues(bottom = 24.dp),
-                ) {
-                    sections.forEach { sec ->
-                        item(key = "t_${sec.title}") {
-                            SectionHeader(
-                                title = sec.title,
-                                action = "查看更多",
-                                onAction = { onOpenSection(sec) },
-                            )
-                        }
-                        item(key = "r_${sec.title}") {
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                items(sec.items, key = { "${sec.title}_${it.id}" }) { a ->
-                                    AlbumCardSmall(album = a, onClick = { onOpenAlbum(a) })
+                else -> {
+                    // 滚动位置跨页面保留：切 tab 或进详情再返回时停在原位置
+                    val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+                    LazyColumn(
+                        state = listState,
+                        contentPadding = PaddingValues(bottom = 24.dp),
+                    ) {
+                        sections.forEach { sec ->
+                            item(key = "t_${sec.title}") {
+                                SectionHeader(
+                                    title = sec.title,
+                                    action = "查看更多",
+                                    onAction = { onOpenSection(sec) },
+                                )
+                            }
+                            item(key = "r_${sec.title}") {
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    items(sec.items, key = { "${sec.title}_${it.id}" }) { a ->
+                                        AlbumCardSmall(album = a, onClick = { onOpenAlbum(a) })
+                                    }
                                 }
                             }
                         }

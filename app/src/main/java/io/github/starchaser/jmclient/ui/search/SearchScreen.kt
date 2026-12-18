@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -47,6 +49,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,6 +74,14 @@ import io.github.starchaser.jmclient.ui.component.LoadingBox
 import io.github.starchaser.jmclient.ui.theme.LocalStatusColors
 import kotlinx.coroutines.launch
 
+/** 搜索结果列表的保存器：Album 是 @Serializable，用 JSON 字符串跨页面保留结果。 */
+private val SearchJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+
+private val AlbumListSaver: Saver<List<Album>, String> = Saver(
+    save = { SearchJson.encodeToString(it) },
+    restore = { runCatching { SearchJson.decodeFromString<List<Album>>(it) }.getOrDefault(emptyList()) },
+)
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SearchScreen(
@@ -87,14 +99,15 @@ fun SearchScreen(
     /** 漫画号不存在时回调（REQ-07） */
     onAlbumNotFound: (String) -> Unit = {},
 ) {
-    var keyword by remember { mutableStateOf(initialKeyword) }
-    var results by remember { mutableStateOf<List<Album>>(emptyList()) }
+    // 关键词、结果、筛选、页码与滚动位置跨页面保留：进详情再返回时不丢搜索结果
+    var keyword by rememberSaveable { mutableStateOf(initialKeyword) }
+    var results by rememberSaveable(stateSaver = AlbumListSaver) { mutableStateOf<List<Album>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var loadingMore by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<AppError?>(null) }
-    var searched by remember { mutableStateOf(false) }
+    var searched by rememberSaveable { mutableStateOf(false) }
     var history by remember { mutableStateOf(store.searchHistory()) }
-    var scope by remember {
+    var scope by rememberSaveable {
         mutableStateOf(
             when (initialScope) {
                 "works" -> SearchScope.Work
@@ -106,12 +119,14 @@ fun SearchScreen(
             }
         )
     }
-    var order by remember { mutableStateOf(SortOrder.Latest) }
-    var page by remember { mutableStateOf(1) }
-    var totalPage by remember { mutableStateOf(1) }
+    var order by rememberSaveable { mutableStateOf(SortOrder.Latest) }
+    var page by rememberSaveable { mutableStateOf(1) }
+    var totalPage by rememberSaveable { mutableStateOf(1) }
     var requestTicket by remember { mutableIntStateOf(0) }
     val scopeJob = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
+    val historyListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+    val resultsGridState = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
 
     fun runSearch(targetPage: Int, append: Boolean) {
         if (keyword.isBlank()) return
@@ -190,8 +205,9 @@ fun SearchScreen(
     }
 
     // 从词条跳转进来时自动搜索（须放在 doSearch 定义之后）
+    // 已搜索过（从详情返回恢复的状态）就不再重发请求，保留结果与滚动位置
     LaunchedEffect(initialKeyword) {
-        if (initialKeyword.isNotBlank()) doSearch()
+        if (initialKeyword.isNotBlank() && !searched) doSearch()
     }
 
     Scaffold(
@@ -236,7 +252,7 @@ fun SearchScreen(
                     if (history.isEmpty()) {
                         EmptyBox("输入关键词开始搜索")
                     } else {
-                        LazyColumn(Modifier.fillMaxSize()) {
+                        LazyColumn(Modifier.fillMaxSize(), state = historyListState) {
                             item {
                                 Row(
                                     Modifier
@@ -360,6 +376,7 @@ fun SearchScreen(
                     }
 
                     LazyVerticalGrid(
+                        state = resultsGridState,
                         columns = GridCells.Fixed(3),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),

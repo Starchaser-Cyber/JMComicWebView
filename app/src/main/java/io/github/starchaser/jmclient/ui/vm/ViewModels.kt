@@ -28,11 +28,24 @@ import kotlinx.coroutines.launch
  * 缓存故意不做持久化：站点内容几分钟就变，
  * 冷启动拿一份几小时前的数据比重新拉更糟。
  */
+/**
+ * 分类页快照：回退时先用它把列表和位置一次性铺回去，再在后台静默刷新。
+ *
+ * 只放内存，不落盘。key = 「类型|排序|时间|标签」，四个维度一变就是另一份快照。
+ */
+data class CategorySnapshot(
+    val albums: List<Album>,
+    val page: Int,
+    val firstVisibleIndex: Int = 0,
+    val firstVisibleOffset: Int = 0,
+)
+
 object PageCache {
     private val home = HashMap<String, List<HomeSection>>()
     private val album = HashMap<String, AlbumDetail>()
     private val chapter = HashMap<String, ChapterImages>()
     private val section = HashMap<String, SearchResult>()
+    private val category = LinkedHashMap<String, CategorySnapshot>()
     private val lock = Any()
 
     fun homeGet(key: String): List<HomeSection>? = synchronized(lock) { home[key] }
@@ -47,6 +60,9 @@ object PageCache {
     fun sectionGet(key: String): SearchResult? = synchronized(lock) { section[key] }
     fun sectionPut(key: String, v: SearchResult) = synchronized(lock) { section[key] = v }
 
+    fun categoryGet(key: String): CategorySnapshot? = synchronized(lock) { category[key] }
+    fun categoryPut(key: String, v: CategorySnapshot) = synchronized(lock) { category[key] = v }
+
     /**
      * 内存上限：详情页和章节图占得多，超了就整体清一次。
      * 不做 LRU —— 简单清空比维护淘汰队列更省事，
@@ -54,16 +70,17 @@ object PageCache {
      */
     fun trimIfNeeded() {
         synchronized(lock) {
-            if (album.size > 40 || chapter.size > 12 || section.size > 20) {
+            if (album.size > 40 || chapter.size > 12 || section.size > 20 || category.size > 12) {
                 album.clear()
                 chapter.clear()
                 section.clear()
+                if (category.size > 12) category.clear()
             }
         }
     }
 
     fun clear() = synchronized(lock) {
-        home.clear(); album.clear(); chapter.clear(); section.clear()
+        home.clear(); album.clear(); chapter.clear(); section.clear(); category.clear()
     }
 }
 

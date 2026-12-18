@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -47,6 +48,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -214,7 +216,10 @@ private fun DetailContent(
     // 现在按 albumId 加 key（换漫画必重置），默认值 0 = 漫畫介紹（按需求指定）。
     var tab by remember(detail.album.id) { mutableIntStateOf(0) }
 
-    LazyColumn(contentPadding = PaddingValues(bottom = 28.dp)) {
+    // 滚动位置跨页面保留：从阅读器返回时停在原来的目录位置
+    val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+
+    LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 28.dp)) {
         // ── Hero：模糊封面铺底 + 标题叠在图上 ──
         item {
             Box(Modifier.fillMaxWidth().height(300.dp).clipToBounds()) {

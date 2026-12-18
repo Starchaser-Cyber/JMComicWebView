@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -35,6 +37,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +68,8 @@ fun RankingScreen(
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<AppError?>(null) }
     var reload by remember { mutableStateOf(0) }
+    // 滚动位置跨页面保留：进详情再返回时停在原位置
+    val rankGridState = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
 
     LaunchedEffect(reload) {
         loading = true
@@ -107,6 +112,7 @@ fun RankingScreen(
                 else -> {
                     val albums = sections.flatMap { it.items }.distinctBy { it.id }
                     LazyVerticalGrid(
+                        state = rankGridState,
                         columns = GridCells.Fixed(3),
                         contentPadding = PaddingValues(12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -137,6 +143,8 @@ fun ForumScreen(
     var noMore by remember { mutableStateOf(false) }
     var page by remember { mutableStateOf(1) }
     var reload by remember { mutableStateOf(0) }
+    // 滚动位置跨页面保留：进帖子详情再返回时停在原位置
+    val forumListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
 
     LaunchedEffect(page, reload) {
         loading = true
@@ -179,7 +187,7 @@ fun ForumScreen(
                 loading -> LoadingBox()
                 error != null -> ErrorBox(error = error!!, onRetry = { reload++; page = 1 }, onOpenWeb = onOpenWeb)
                 threads.isEmpty() -> EmptyBox("论坛暂无可读内容，或需要登录")
-                else -> LazyColumn(contentPadding = PaddingValues(vertical = 8.dp)) {
+                else -> LazyColumn(state = forumListState, contentPadding = PaddingValues(vertical = 8.dp)) {
                     items(threads, key = { it.id }) { t ->
                         Surface(
                             onClick = { onOpenThread(t) },

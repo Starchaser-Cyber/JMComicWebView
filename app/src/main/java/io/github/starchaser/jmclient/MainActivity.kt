@@ -28,6 +28,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -151,7 +152,13 @@ private fun AppRoot(
     // 返回键：有页面栈先出栈，否则在非首页 tab 时回到首页 tab
     BackHandler(enabled = nav.canGoBack) { nav.pop() }
 
+    // 每个页面/每个 tab 各自保存可恢复状态（滚动位置、搜索关键词等）。
+    // 切走再回来时先按保存的状态一次性铺回去，不经过空列表，不闪。
+    val stateHolder = rememberSaveableStateHolder()
+    nav.onEntryRemoved = { key -> stateHolder.removeState(key) }
+
     Box(Modifier.fillMaxSize()) {
+        stateHolder.SaveableStateProvider(nav.currentKey) {
         when (val r = current) {
             is Route.Detail -> DetailScreen(
                 albumId = r.albumId,
@@ -350,6 +357,7 @@ private fun AppRoot(
                 )
             }
         }
+        }
 
         // 更新/推广弹窗浮在主内容之上
         when (val s = popup.state) {
@@ -442,6 +450,7 @@ private fun MainScaffold(
         },
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
+            // 每个 tab 的根页面由 AppRoot 的 SaveableStateProvider 按 tab_<name> 分别保存
             when (nav.tab) {
                 MainTab.Home -> HomeScreen(
                     repo = repo,

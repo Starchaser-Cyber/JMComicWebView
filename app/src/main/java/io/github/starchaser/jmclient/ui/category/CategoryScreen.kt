@@ -11,15 +11,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -29,16 +29,17 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,9 +56,12 @@ import io.github.starchaser.jmclient.data.repo.RepoException
 import io.github.starchaser.jmclient.data.store.LocalStore
 import io.github.starchaser.jmclient.ui.component.AlbumCard
 import io.github.starchaser.jmclient.ui.component.EmptyBox
+import io.github.starchaser.jmclient.ui.component.EndOfList
 import io.github.starchaser.jmclient.ui.component.ErrorBox
 import io.github.starchaser.jmclient.ui.component.SkeletonGrid
 import io.github.starchaser.jmclient.ui.theme.LocalStatusColors
+import io.github.starchaser.jmclient.ui.vm.CategorySnapshot
+import io.github.starchaser.jmclient.ui.vm.PageCache
 
 /**
  * 附加筛选。站点没有独立页面，但这五项都是标签，走标签搜索实现。
@@ -81,41 +85,45 @@ fun CategoryScreen(
     onOpenAlbum: (Album) -> Unit,
     onOpenWeb: () -> Unit,
 ) {
-    var type by remember { mutableStateOf(ContentType.All) }
-    var sort by remember { mutableStateOf(SortOrder.Popular) }
-    var range by remember { mutableStateOf(TimeRange.All) }
+    var type by rememberSaveable { mutableStateOf(ContentType.All) }
+    var sort by rememberSaveable { mutableStateOf(SortOrder.Popular) }
+    var range by rememberSaveable { mutableStateOf(TimeRange.All) }
     // 附加筛选和热门标签都是「标签搜索」，选中后覆盖类型/排序/时间
-    var activeTag by remember { mutableStateOf<String?>(null) }
+    var activeTag by rememberSaveable { mutableStateOf<String?>(null) }
     // 筛选区折叠态，存 LocalStore 下次进页面保持
     var collapsed by remember { mutableStateOf(store.categoryFiltersCollapsed) }
 
-    var albums by remember { mutableStateOf<List<Album>>(emptyList()) }
-    var hotTags by remember { mutableStateOf<List<String>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
-    var loadingMore by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<AppError?>(null) }
-    var page by remember { mutableStateOf(1) }
-    var totalPage by remember { mutableStateOf(1) }
-    var reloadKey by remember { mutableStateOf(0) }
-    // 跳页请求：非 null 时拉指定整页替换列表（区别于底部累加的预取）
-    var jumpTo by remember { mutableStateOf<Int?>(null) }
-    val gridState = rememberLazyGridState()
+    // 快照键：四个筛选维度决定一份列表。
+    // 从详情页返回时先按它把列表和滚动位置一次性铺回去，再后台静默刷新。
+    val cacheKey = "${type.name}|${sort.name}|${range.name}|${activeTag ?: ""}"
+    val snapshot = remember(cacheKey) { PageCache.categoryGet(cacheKey) }
 
-    LaunchedEffect(jumpTo) {
-        val target = jumpTo ?: return@LaunchedEffect
-        jumpTo = null
-        if (target < 1 || target > totalPage || target == page) return@LaunchedEffect
-        loading = true
-        try {
-            val r = activeTag?.let { repo.byTag(it, target) }
-                ?: repo.category(type, sort, range, target)
-            albums = r.albums
-            totalPage = r.totalPage
-            page = target
-            gridState.scrollToItem(0)
-        } catch (_: Throwable) {
-        } finally {
-            loading = false
+    var albums by remember(cacheKey) { mutableStateOf(snapshot?.albums ?: emptyList()) }
+    var page by remember(cacheKey) { mutableStateOf(snapshot?.page ?: 1) }
+    var hotTags by remember { mutableStateOf<List<String>>(emptyList()) }
+    var loading by remember(cacheKey) { mutableStateOf(snapshot == null) }
+    var refreshing by remember { mutableStateOf(false) }
+    var error by remember(cacheKey) { mutableStateOf<AppError?>(null) }
+    var reloadKey by remember { mutableStateOf(0) }
+    val gridState = rememberSaveable(saver = LazyGridState.Saver) {
+        LazyGridState(
+            firstVisibleItemIndex = snapshot?.firstVisibleIndex ?: 0,
+            firstVisibleItemScrollOffset = snapshot?.firstVisibleOffset ?: 0,
+        )
+    }
+
+    // 离开页面时（进详情、切 tab、退出）存一份快照，返回时用它零闪烁还原
+    DisposableEffect(cacheKey) {
+        onDispose {
+            PageCache.categoryPut(
+                cacheKey,
+                CategorySnapshot(
+                    albums = albums,
+                    page = page,
+                    firstVisibleIndex = gridState.firstVisibleItemIndex,
+                    firstVisibleOffset = gridState.firstVisibleItemScrollOffset,
+                ),
+            )
         }
     }
 
@@ -124,47 +132,25 @@ fun CategoryScreen(
         runCatching { repo.hotTags() }.onSuccess { hotTags = it }
     }
 
-    // 换维度：重置列表和分页
-    LaunchedEffect(type, sort, range, activeTag, reloadKey) {
-        loading = true
+    // 拉第一页。已有快照时不清空列表，后台静默替换，位置不动。
+    LaunchedEffect(cacheKey, reloadKey) {
+        val fromPull = refreshing
+        val hadData = albums.isNotEmpty()
+        if (!hadData) loading = true
         error = null
-        page = 1
         try {
             val r = activeTag?.let { repo.byTag(it, 1) }
                 ?: repo.category(type, sort, range, 1)
             albums = r.albums
-            totalPage = r.totalPage
+            page = 1
+            if (fromPull) gridState.scrollToItem(0)
         } catch (e: RepoException) {
-            error = e.error
+            if (!hadData) error = e.error
         } catch (e: Exception) {
-            error = AppError.Unknown(e.message)
+            if (!hadData) error = AppError.Unknown(e.message)
         } finally {
             loading = false
-        }
-    }
-
-    // 滑到最后两行就预取下一页
-    val shouldLoadMore by remember {
-        derivedStateOf {
-            val last = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            last >= albums.size - 3 && albums.isNotEmpty() &&
-                page < totalPage && !loading && !loadingMore && store.infiniteScroll
-        }
-    }
-    LaunchedEffect(shouldLoadMore) {
-        if (!shouldLoadMore) return@LaunchedEffect
-        loadingMore = true
-        try {
-            val next = page + 1
-            val r = activeTag?.let { repo.byTag(it, next) }
-                ?: repo.category(type, sort, range, next)
-            val known = albums.map { it.id }.toSet()
-            albums = albums + r.albums.filter { it.id !in known }
-            page = next
-        } catch (_: Exception) {
-            // 预取失败不弹错，下次滑动会再试
-        } finally {
-            loadingMore = false
+            refreshing = false
         }
     }
 
@@ -278,7 +264,7 @@ fun CategoryScreen(
                 )
             }
 
-            // ── 内容区：占满剩余空间，自己滚 ──
+            // ── 内容区：占满剩余空间，自己滚；下拉刷新是唯一的刷新入口 ──
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when {
                     loading && albums.isEmpty() -> SkeletonGrid(
@@ -292,34 +278,31 @@ fun CategoryScreen(
                         onOpenWeb = onOpenWeb,
                     )
                     albums.isEmpty() -> EmptyBox("这个筛选下没有内容")
-                    else -> LazyVerticalGrid(
-                        columns = GridCells.Fixed(store.gridColumns),
-                        state = gridState,
-                        // 三列对齐官方：卡片宽 0.32 × 屏宽，间距 6dp
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    else -> PullToRefreshBox(
+                        isRefreshing = refreshing,
+                        onRefresh = {
+                            if (!refreshing) {
+                                refreshing = true
+                                reloadKey++
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize(),
                     ) {
-                        items(albums, key = { it.id }) { a ->
-                            AlbumCard(album = a, onClick = { onOpenAlbum(a) })
-                        }
-                        // 翻页控件：无限下滑关闭时显示；开启时底部只显示加载状态
-                        item(key = "page_footer") {
-                            PageFooter(
-                                page = page,
-                                totalPage = totalPage,
-                                loading = loadingMore,
-                                infinite = store.infiniteScroll,
-                                onPrev = { if (page > 1) jumpTo = page - 1 },
-                                onNext = {
-                                    // 下一页用累加预取（保留已加载内容），跳页用 jumpTo
-                                    if (page < totalPage && !loadingMore) {
-                                        jumpTo = page + 1
-                                    }
-                                },
-                                onJump = { target -> jumpTo = target },
-                                onToggleInfinite = { store.infiniteScroll = it },
-                            )
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(store.gridColumns),
+                            state = gridState,
+                            // 三列对齐官方：卡片宽 0.32 × 屏宽，间距 6dp
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            items(albums, key = { it.id }) { a ->
+                                AlbumCard(album = a, onClick = { onOpenAlbum(a) })
+                            }
+                            item(key = "end_marker", span = { GridItemSpan(maxLineSpan) }) {
+                                EndOfList()
+                            }
                         }
                     }
                 }
@@ -395,95 +378,4 @@ private fun LabelText(text: String) {
         color = LocalStatusColors.current.textTertiary,
         modifier = Modifier.padding(start = 12.dp, top = 12.dp, bottom = 4.dp),
     )
-}
-
-/** 列表底部分页控件：无限下滑开关 + 上一页/页码/下一页 + 跳页输入。 */
-@Composable
-private fun PageFooter(
-    page: Int,
-    totalPage: Int,
-    loading: Boolean,
-    infinite: Boolean,
-    onPrev: () -> Unit,
-    onNext: () -> Unit,
-    onJump: (Int) -> Unit,
-    onToggleInfinite: (Boolean) -> Unit,
-) {
-    var jumpText by remember { mutableStateOf("") }
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 18.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        if (loading) {
-            androidx.compose.material3.CircularProgressIndicator(
-                modifier = Modifier.size(22.dp),
-                strokeWidth = 2.dp,
-            )
-        }
-        // 无限下滑开关
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                "无限下滑",
-                style = MaterialTheme.typography.labelMedium,
-                color = LocalStatusColors.current.textTertiary,
-            )
-            androidx.compose.material3.Switch(
-                checked = infinite,
-                onCheckedChange = onToggleInfinite,
-                modifier = Modifier.height(24.dp),
-            )
-        }
-        if (!infinite) {
-            // 翻页控件
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                androidx.compose.material3.OutlinedButton(onClick = onPrev, enabled = page > 1) {
-                    Text("上一页")
-                }
-                Text(
-                    "$page / $totalPage",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                )
-                androidx.compose.material3.OutlinedButton(
-                    onClick = onNext,
-                    enabled = page < totalPage,
-                ) { Text("下一页") }
-            }
-            // 跳页
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                androidx.compose.material3.OutlinedTextField(
-                    value = jumpText,
-                    onValueChange = { jumpText = it.filter { c -> c.isDigit() } },
-                    label = { Text("跳到第几页") },
-                    singleLine = true,
-                    modifier = Modifier.width(140.dp),
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
-                    ),
-                )
-                androidx.compose.material3.Button(onClick = {
-                    jumpText.toIntOrNull()?.let { onJump(it) }
-                    jumpText = ""
-                }) { Text("跳转") }
-            }
-        } else {
-            Text(
-                "下滑到底自动加载下一页",
-                style = MaterialTheme.typography.labelSmall,
-                color = LocalStatusColors.current.textTertiary,
-            )
-        }
-    }
 }
