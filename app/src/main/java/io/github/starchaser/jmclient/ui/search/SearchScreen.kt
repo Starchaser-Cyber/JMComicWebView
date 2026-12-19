@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
@@ -96,6 +97,14 @@ fun SearchScreen(
      * 认不出的一律回退「作品」，避免落到不存在的范围。
      */
     initialScope: String = "",
+    /**
+     * 是否为独立页面（从详情页词条/未找到页 push 出来的 Route.SearchWithKeyword）。
+     * false = 搜索 tab，由 MainScaffold 的外层 Scaffold 处理状态栏 inset；
+     * true = 独立路由，顶栏自己吃 inset，否则会钻进状态栏。
+     */
+    standalone: Boolean = false,
+    /** 独立页面返回（仅 standalone=true 时显示返回箭头） */
+    onBack: () -> Unit = {},
     /** 漫画号不存在时回调（REQ-07） */
     onAlbumNotFound: (String) -> Unit = {},
 ) {
@@ -213,7 +222,14 @@ fun SearchScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                windowInsets = WindowInsets(0, 0, 0, 0),
+                windowInsets = if (standalone) TopAppBarDefaults.windowInsets else WindowInsets(0, 0, 0, 0),
+                navigationIcon = {
+                    if (standalone) {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        }
+                    }
+                },
                 title = {
                     OutlinedTextField(
                         value = keyword,

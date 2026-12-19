@@ -239,6 +239,8 @@ private fun AppRoot(
                 store = store,
                 initialKeyword = r.keyword,
                 initialScope = r.scope,
+                standalone = true,
+                onBack = { nav.pop() },
                 onOpenAlbum = { a -> nav.push(Route.Detail(a.id, a.title)) },
                 onOpenWeb = { nav.push(Route.Web(repo.activeMirror, "验证")) },
                 onAlbumNotFound = { id -> nav.push(Route.AlbumNotFound(id)) },

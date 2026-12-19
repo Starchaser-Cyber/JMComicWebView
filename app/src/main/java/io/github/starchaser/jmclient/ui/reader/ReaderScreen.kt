@@ -283,7 +283,6 @@ fun ReaderScreen(
                                 }
                             },
                             valueRange = 0f..(images!!.urls.size - 1).coerceAtLeast(0).toFloat(),
-                            steps = (images!!.urls.size - 2).coerceAtLeast(0),
                             colors = SliderDefaults.colors(
                                 thumbColor = MaterialTheme.colorScheme.primary,
                                 activeTrackColor = MaterialTheme.colorScheme.primary,
