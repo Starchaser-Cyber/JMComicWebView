@@ -163,7 +163,16 @@ class AccountRepo(private val http: SiteHttp) {
     // ---------- 评论 ----------
 
     suspend fun comments(albumId: String, page: Int = 1): List<Comment> = guard {
-        JmParser.parseComments(http.fetchDoc(Endpoints.album(albumId) + "?page=$page"))
+        // 站点详情页已改为异步加载评论，内嵌 HTML 通常不含评论；走官方评论分页接口
+        val body = http.postJson(
+            "/ajax/album_pagination",
+            mapOf("video_id" to albumId, "page" to page.toString(), "series" to "", "with_ad_wcm" to "1"),
+        )
+        val html = runCatching {
+            org.json.JSONObject(body).optString("code", "")
+        }.getOrDefault("")
+        if (html.isBlank()) return@guard emptyList()
+        JmParser.parseComments(org.jsoup.Jsoup.parse("<div>$html</div>"))
     }
 
     suspend fun commentTotal(albumId: String): Int = guard {

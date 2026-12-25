@@ -151,22 +151,11 @@ object JmParser {
             )
         }
 
-        // 标题优先取 og:title / 专辑标题元素 / URL slug，避开「敘述：」等 h2_info 小标题
-        val ogTitle = doc.selectFirst("meta[property=og:title]")?.attr("content")?.trim()
-            ?.takeIf { it.isNotBlank() && !it.contains("敘述") && !it.contains("叙述") }
-        val h1Title = doc.selectFirst("h1")?.text()?.trim()?.takeIf { it.isNotBlank() }
-        val slugTitle = runCatching {
-            java.net.URLDecoder.decode(doc.location().substringAfter("/album/$albumId/").substringBefore("?"), "UTF-8")
-                .replace('-', ' ').trim()
-        }.getOrNull()?.takeIf { it.isNotBlank() && it.length >= 2 }
-        val rawTitle = ogTitle ?: h1Title ?: slugTitle
-            ?: doc.select("h2:not(.h2_info)").firstOrNull()?.text()
-            ?: doc.title().substringBefore("|").trim()
-        val title = rawTitle
+        // 真实标题在 <h1 id="book-name">；og:title 常带「话数-」前缀不可用
+        val bookName = doc.selectFirst("#book-name, h1.book-name")?.text()?.trim()
+        val title = (bookName ?: doc.title().substringBefore("Comics").trim())
             .replace(Regex("""RGDESC\w*"""), "")
-            .replace(Regex("""\s+Comics\s*-\s*禁漫天堂.*$"""), "")
             .replace(Regex("""\s*-\s*禁漫天堂$"""), "")
-            .replace(Regex("""^\d+\s*-\s*(?=\S{2,})"""), "")
             .trim()
             .ifBlank { "JM$albumId" }
 
@@ -319,14 +308,25 @@ object JmParser {
         }
 
         // 上传者：<h2 class="h2_info">上传者：</h2>蚀刻同情
-        block.select("h2.h2_info").firstOrNull { it.text().trim().startsWith("上传者") }
-            ?.let { h ->
-                val v = h.nextSibling()?.outerHtml()?.trim().orEmpty()
-                val name = v.takeIf { it.isNotBlank() && !it.startsWith("<") }
-                if (!name.isNullOrBlank() && name.length <= 30) {
-                    out += TagItem(type = TagType.UPLOADER, value = name)
+        block.select("h2.h2_info").firstOrNull {
+            it.text().trim().startsWith("上传者") || it.text().trim().startsWith("上傳者")
+        }?.let { h ->
+            // 上传者文本紧跟在 </h2> 之后的文本节点里（不在标签内），找第一个非空文本兄弟节点
+            var sib = h.nextSibling()
+            while (sib != null) {
+                val txt = sib.outerHtml()
+                if (txt.isBlank()) {
+                    sib = sib.nextSibling()
+                    continue
                 }
+                val clean = org.jsoup.Jsoup.parseBodyFragment(txt).text().trim()
+                if (clean.isNotBlank() && !clean.startsWith("<") && clean.length <= 30 &&
+                    !clean.startsWith("作品") && !clean.startsWith("分類")) {
+                    out += TagItem(type = TagType.UPLOADER, value = clean)
+                }
+                break
             }
+        }
 
         // 去重（同一 type + value 只留一个），保持站点原顺序
         return out.distinctBy { it.type to it.value }
