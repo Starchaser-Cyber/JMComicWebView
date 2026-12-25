@@ -1,6 +1,7 @@
 package io.github.starchaser.jmclient.ui.library
 
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items as listItems
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -20,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -33,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -69,12 +73,47 @@ fun LibraryScreen(
 
     // 「待删除」的收藏仍留在存储里等同步，但不该显示给用户
     val favorites = remember(refresh) { store.visibleFavorites() }
-    val history = remember(refresh) { store.history() }
+    var cloudHistory by remember { mutableStateOf<List<io.github.starchaser.jmclient.data.model.Album>>(emptyList()) }
+    val history by remember(refresh, cloudHistory) {
+        androidx.compose.runtime.derivedStateOf {
+            val local = store.history()
+            val merged = (local + cloudHistory).distinctBy { it.id }
+            merged
+        }
+    }
     val downloads = remember(refresh) { store.downloads() }
     val pendingSync = remember(refresh) { store.pendingSyncCount() }
-    val list = when (tab) { 0 -> favorites; 1 -> history; else -> emptyList() }
+    var folderFilter by remember { mutableStateOf("0") }
+    var customFolders by remember(refresh) { mutableStateOf(store.customFolders()) }
+    var showFolderDialog by remember { mutableStateOf(false) }
+    var newFolderName by remember { mutableStateOf("") }
+    var movingAlbumId by remember { mutableStateOf<String?>(null) }
+    val list = when (tab) {
+        0 -> if (folderFilter == "0") favorites else store.favoritesIn(folderFilter)
+        1 -> history
+        else -> emptyList()
+    }
 
     // 同步状态条（仅收藏 tab 显示）
+    LaunchedEffect(refresh) {
+        val ok = runCatching {
+            io.github.starchaser.jmclient.data.net.JmSession.savedName(
+                io.github.starchaser.jmclient.data.net.JmHttp.appContext ?: return@LaunchedEffect
+            )?.isNotBlank() == true
+        }.getOrDefault(false)
+        if (ok) {
+            runCatching { repo.history(1) }.onSuccess { remote ->
+                cloudHistory = remote
+                // 云端历史写回本地，换设备后历史不丢
+                if (remote.isNotEmpty()) {
+                    val localIds = store.history().map { it.id }.toSet()
+                    val fresh = remote.filter { it.id !in localIds }
+                    fresh.reversed().forEach { store.recordHistory(it) }
+                }
+            }
+        }
+    }
+
     val loggedIn = remember(refresh) {
         io.github.starchaser.jmclient.data.net.JmSession.savedName(
             io.github.starchaser.jmclient.data.net.JmHttp.appContext ?: return@remember false
@@ -172,6 +211,35 @@ fun LibraryScreen(
                 }
             }
 
+            if (tab == 0) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    androidx.compose.foundation.lazy.LazyRow(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        listItems(
+                            listOf("0" to "全部", "default" to "默认分组") +
+                                customFolders.map { it to it },
+                            key = { it.first },
+                        ) { (id, label) ->
+                            androidx.compose.material3.FilterChip(
+                                selected = folderFilter == id,
+                                onClick = { folderFilter = id },
+                                label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                            )
+                        }
+                    }
+                    androidx.compose.material3.TextButton(onClick = {
+                        newFolderName = ""
+                        showFolderDialog = true
+                    }) { Text("管理分组", style = MaterialTheme.typography.labelSmall) }
+                }
+            }
+
             Box(Modifier.fillMaxSize()) {
                 if (tab == 2) {
                     // 下载列表
@@ -210,6 +278,33 @@ fun LibraryScreen(
                                                 color = MaterialTheme.colorScheme.primary,
                                             )
                                         }
+                                        Spacer(Modifier.height(8.dp))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.End,
+                                        ) {
+                                            if (d.status == 3 || d.status == 0) {
+                                                androidx.compose.material3.TextButton(onClick = {
+                                                    io.github.starchaser.jmclient.data.download.DownloadManager.enqueue(
+                                                        io.github.starchaser.jmclient.data.net.JmHttp.appContext ?: return@TextButton,
+                                                        store, repo, d.albumId, d.albumTitle, d.chapterId, d.chapterName,
+                                                    )
+                                                    refresh++
+                                                }) { Text("重试", style = MaterialTheme.typography.labelSmall) }
+                                            }
+                                            androidx.compose.material3.TextButton(onClick = {
+                                                val ctx = io.github.starchaser.jmclient.data.net.JmHttp.appContext
+                                                if (ctx != null) {
+                                                    io.github.starchaser.jmclient.data.download.DownloadManager.remove(
+                                                        store, d.chapterId, true, ctx,
+                                                    )
+                                                }
+                                                refresh++
+                                            }) {
+                                                Text("删除", style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.error)
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -226,11 +321,112 @@ fun LibraryScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         items(list, key = { it.id }) { a ->
-                            AlbumCard(album = a, onClick = { onOpenAlbum(a) })
+                            Box {
+                                AlbumCard(album = a, onClick = { onOpenAlbum(a) })
+                                if (tab == 0) {
+                                    androidx.compose.material3.Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                                        onClick = { movingAlbumId = a.id },
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(6.dp),
+                                    ) {
+                                        Text(
+                                            "分组",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
         }
     }
+
+    // 新建/删除分组对话框
+    if (showFolderDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showFolderDialog = false },
+            title = { Text("收藏分组管理") },
+            text = {
+                Column {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        androidx.compose.material3.OutlinedTextField(
+                            value = newFolderName,
+                            onValueChange = { newFolderName = it },
+                            placeholder = { Text("分组名") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        androidx.compose.material3.TextButton(onClick = {
+                            if (newFolderName.isNotBlank()) {
+                                store.createFolder(newFolderName)
+                                newFolderName = ""
+                                refresh++
+                            }
+                        }) { Text("新建") }
+                    }
+                    customFolders.forEach { f ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(f)
+                            androidx.compose.material3.TextButton(onClick = {
+                                store.deleteFolder(f)
+                                if (folderFilter == f) folderFilter = "0"
+                                refresh++
+                            }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { showFolderDialog = false }) { Text("完成") }
+            },
+        )
+    }
+
+    // 移动到分组对话框
+    movingAlbumId?.let { aid ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { movingAlbumId = null },
+            title = { Text("移动到分组") },
+            text = {
+                Column {
+                    Text("默认分组", modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            store.assignFavoriteToFolder(aid, null)
+                            movingAlbumId = null
+                            refresh++
+                        }
+                        .padding(12.dp))
+                    customFolders.forEach { f ->
+                        Text(f, modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                store.assignFavoriteToFolder(aid, f)
+                                movingAlbumId = null
+                                refresh++
+                            }
+                            .padding(12.dp))
+                    }
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { movingAlbumId = null }) { Text("取消") }
+            },
+        )
+    }
 }
+

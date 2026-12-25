@@ -36,6 +36,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,13 +47,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.starchaser.jmclient.data.model.Album
-import io.github.starchaser.jmclient.data.model.AppError
 import io.github.starchaser.jmclient.data.model.ContentType
 import io.github.starchaser.jmclient.data.model.SortOrder
 import io.github.starchaser.jmclient.data.model.TimeRange
 import io.github.starchaser.jmclient.data.repo.JmRepository
-import io.github.starchaser.jmclient.data.repo.RepoException
 import io.github.starchaser.jmclient.data.store.LocalStore
 import io.github.starchaser.jmclient.ui.component.AlbumCard
 import io.github.starchaser.jmclient.ui.component.EmptyBox
@@ -60,8 +60,8 @@ import io.github.starchaser.jmclient.ui.component.EndOfList
 import io.github.starchaser.jmclient.ui.component.ErrorBox
 import io.github.starchaser.jmclient.ui.component.SkeletonGrid
 import io.github.starchaser.jmclient.ui.theme.LocalStatusColors
-import io.github.starchaser.jmclient.ui.vm.CategorySnapshot
-import io.github.starchaser.jmclient.ui.vm.PageCache
+import io.github.starchaser.jmclient.ui.vm.CategoryViewModel
+import io.github.starchaser.jmclient.ui.vm.VmFactory
 
 /**
  * 附加筛选。站点没有独立页面，但这五项都是标签，走标签搜索实现。
@@ -85,73 +85,55 @@ fun CategoryScreen(
     onOpenAlbum: (Album) -> Unit,
     onOpenWeb: () -> Unit,
 ) {
-    var type by rememberSaveable { mutableStateOf(ContentType.All) }
-    var sort by rememberSaveable { mutableStateOf(SortOrder.Popular) }
-    var range by rememberSaveable { mutableStateOf(TimeRange.All) }
-    // 附加筛选和热门标签都是「标签搜索」，选中后覆盖类型/排序/时间
-    var activeTag by rememberSaveable { mutableStateOf<String?>(null) }
+    // ViewModel 在页面回退时存活，列表和位置都不丢
+    val vm: CategoryViewModel = viewModel(
+        key = "category",
+        factory = VmFactory { CategoryViewModel(repo) },
+    )
+    val st by vm.state.collectAsState()
+    val albums = st.albums
+    val loading = st.loading
+    val refreshing = st.refreshing
+    val error = st.error
+    val type = st.type
+    val sort = st.sort
+    val range = st.range
+    val activeTag = st.activeTag
+    val hotTags = st.hotTags
+
     // 筛选区折叠态，存 LocalStore 下次进页面保持
     var collapsed by remember { mutableStateOf(store.categoryFiltersCollapsed) }
 
-    // 快照键：四个筛选维度决定一份列表。
-    // 从详情页返回时先按它把列表和滚动位置一次性铺回去，再后台静默刷新。
-    val cacheKey = "${type.name}|${sort.name}|${range.name}|${activeTag ?: ""}"
-    val snapshot = remember(cacheKey) { PageCache.categoryGet(cacheKey) }
-
-    var albums by remember(cacheKey) { mutableStateOf(snapshot?.albums ?: emptyList()) }
-    var page by remember(cacheKey) { mutableStateOf(snapshot?.page ?: 1) }
-    var hotTags by remember { mutableStateOf<List<String>>(emptyList()) }
-    var loading by remember(cacheKey) { mutableStateOf(snapshot == null) }
-    var refreshing by remember { mutableStateOf(false) }
-    var error by remember(cacheKey) { mutableStateOf<AppError?>(null) }
-    var reloadKey by remember { mutableStateOf(0) }
-    val gridState = rememberSaveable(saver = LazyGridState.Saver) {
+    // 滚动位置：ViewModel 存活期间保持，回退时恢复
+    val gridState = rememberSaveable(
+        vm.cacheKey,
+        saver = LazyGridState.Saver,
+    ) {
         LazyGridState(
-            firstVisibleItemIndex = snapshot?.firstVisibleIndex ?: 0,
-            firstVisibleItemScrollOffset = snapshot?.firstVisibleOffset ?: 0,
+            firstVisibleItemIndex = st.firstVisibleIndex,
+            firstVisibleItemScrollOffset = st.firstVisibleOffset,
         )
     }
 
-    // 离开页面时（进详情、切 tab、退出）存一份快照，返回时用它零闪烁还原
-    DisposableEffect(cacheKey) {
+    // 页面销毁或切 tab 时保存位置到 ViewModel
+    DisposableEffect(vm.cacheKey) {
         onDispose {
-            PageCache.categoryPut(
-                cacheKey,
-                CategorySnapshot(
-                    albums = albums,
-                    page = page,
-                    firstVisibleIndex = gridState.firstVisibleItemIndex,
-                    firstVisibleOffset = gridState.firstVisibleItemScrollOffset,
-                ),
+            vm.saveScrollPosition(
+                gridState.firstVisibleItemIndex,
+                gridState.firstVisibleItemScrollOffset,
             )
         }
     }
 
-    // 热门标签只在首次进页面时拉一次
+    // 首次进入加载数据；已有数据时跳过（ViewModel 命中缓存）
     LaunchedEffect(Unit) {
-        runCatching { repo.hotTags() }.onSuccess { hotTags = it }
+        vm.load(force = false)
+        vm.loadHotTags()
     }
 
-    // 拉第一页。已有快照时不清空列表，后台静默替换，位置不动。
-    LaunchedEffect(cacheKey, reloadKey) {
-        val fromPull = refreshing
-        val hadData = albums.isNotEmpty()
-        if (!hadData) loading = true
-        error = null
-        try {
-            val r = activeTag?.let { repo.byTag(it, 1) }
-                ?: repo.category(type, sort, range, 1)
-            albums = r.albums
-            page = 1
-            if (fromPull) gridState.scrollToItem(0)
-        } catch (e: RepoException) {
-            if (!hadData) error = e.error
-        } catch (e: Exception) {
-            if (!hadData) error = AppError.Unknown(e.message)
-        } finally {
-            loading = false
-            refreshing = false
-        }
+    // 下拉刷新时回顶
+    LaunchedEffect(refreshing) {
+        if (refreshing) gridState.scrollToItem(0)
     }
 
     Scaffold(
@@ -171,18 +153,13 @@ fun CategoryScreen(
             )
         },
         containerColor = MaterialTheme.colorScheme.surface,
-        // 外层 MainScaffold 已经算过系统栏内边距
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
             // ── 吸顶筛选区 ──
-            // 这一整块是固定高度，不参与内容滚动。
-            // 内容区用 weight(1f) 吃掉剩余空间并自己滚，
-            // 原来写的是 Box(fillMaxSize) —— 在 Column 里会被当成「尽可能占满」，
-            // 导致整列内容超出屏幕，滑内容时筛选区被一起推走（实测）。
-            TagRow(ContentType.entries, type.label, type) { type = it; activeTag = null }
-            TagRow(SortOrder.entries, sort.label, sort) { sort = it; activeTag = null }
-            TagRow(TimeRange.entries, range.label, range) { range = it; activeTag = null }
+            TagRow(ContentType.entries, type.label, type) { vm.updateFilter(type = it, activeTag = null) }
+            TagRow(SortOrder.entries, sort.label, sort) { vm.updateFilter(sort = it, activeTag = null) }
+            TagRow(TimeRange.entries, range.label, range) { vm.updateFilter(range = it, activeTag = null) }
 
             // ── 附加筛选（标签搜索）──
             if (!collapsed) {
@@ -196,7 +173,7 @@ fun CategoryScreen(
                             label = ex.label,
                             selected = activeTag == ex.tag,
                             bordered = true,
-                        ) { activeTag = if (activeTag == ex.tag) null else ex.tag }
+                        ) { vm.updateFilter(activeTag = if (activeTag == ex.tag) null else ex.tag) }
                     }
                 }
             }
@@ -213,7 +190,7 @@ fun CategoryScreen(
                             label = "#$t",
                             selected = activeTag == t,
                             bordered = true,
-                        ) { activeTag = if (activeTag == t) null else t }
+                        ) { vm.updateFilter(activeTag = if (activeTag == t) null else t) }
                     }
                 }
             }
@@ -234,7 +211,7 @@ fun CategoryScreen(
                         "清除",
                         style = MaterialTheme.typography.labelLarge,
                         color = LocalStatusColors.current.textTertiary,
-                        modifier = Modifier.clickable { activeTag = null },
+                        modifier = Modifier.clickable { vm.updateFilter(activeTag = null) },
                     )
                 }
             }
@@ -274,24 +251,18 @@ fun CategoryScreen(
                     )
                     error != null -> ErrorBox(
                         error = error!!,
-                        onRetry = { reloadKey++ },
+                        onRetry = { vm.load(force = true) },
                         onOpenWeb = onOpenWeb,
                     )
                     albums.isEmpty() -> EmptyBox("这个筛选下没有内容")
                     else -> PullToRefreshBox(
                         isRefreshing = refreshing,
-                        onRefresh = {
-                            if (!refreshing) {
-                                refreshing = true
-                                reloadKey++
-                            }
-                        },
+                        onRefresh = { if (!refreshing) vm.refresh() },
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(store.gridColumns),
                             state = gridState,
-                            // 三列对齐官方：卡片宽 0.32 × 屏宽，间距 6dp
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -373,7 +344,7 @@ private fun TagChip(
 @Composable
 private fun LabelText(text: String) {
     Text(
-        text = text,
+        text,
         style = MaterialTheme.typography.labelMedium,
         color = LocalStatusColors.current.textTertiary,
         modifier = Modifier.padding(start = 12.dp, top = 12.dp, bottom = 4.dp),

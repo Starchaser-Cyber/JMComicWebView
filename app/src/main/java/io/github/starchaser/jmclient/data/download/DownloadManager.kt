@@ -26,8 +26,25 @@ import java.io.File
 object DownloadManager {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val semaphore = Semaphore(2)
     private val running = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private val paused = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private val gateLock = Object()
+    @Volatile private var activePermits = 0
+
+    private suspend fun <T> withDynamicPermit(limit: Int, block: suspend () -> T): T {
+        while (true) {
+            val got = synchronized(gateLock) {
+                if (activePermits < limit.coerceIn(1, 4)) { activePermits++; true } else false
+            }
+            if (got) break
+            kotlinx.coroutines.delay(400)
+        }
+        try {
+            return block()
+        } finally {
+            synchronized(gateLock) { activePermits-- }
+        }
+    }
 
     fun enqueue(
         context: Context,
@@ -40,6 +57,8 @@ object DownloadManager {
     ) {
         // 去重：同一话已在跑就忽略，避免两个协程写同一批文件
         if (!running.add(chapterId)) return
+        // 重试时清除暂停标记
+        paused.remove(chapterId)
 
         store.addDownload(
             DownloadTask(
@@ -54,7 +73,10 @@ object DownloadManager {
 
         scope.launch {
             try {
-                semaphore.withPermit { runTask(context, store, repo, albumId, chapterId, chapterName) }
+                // 动态读取并发上限，支持设置页修改后生效
+                withDynamicPermit(store.downloadParallel) {
+                    runTask(context, store, repo, albumId, chapterId, chapterName, store)
+                }
             } finally {
                 running.remove(chapterId)
             }
@@ -68,6 +90,7 @@ object DownloadManager {
         albumId: String,
         chapterId: String,
         chapterName: String,
+        storeParam: LocalStore = store,
     ) {
         try {
             val images = repo.chapter(chapterId, chapterName)
@@ -79,6 +102,12 @@ object DownloadManager {
 
             var done = 0
             for ((idx, url) in images.urls.withIndex()) {
+                // 仅 Wi-Fi 下载检查：非 Wi-Fi 且开关打开时暂停本话
+                if (store.wifiOnlyDownload && !isOnWifi(context)) {
+                    store.updateDownload(chapterId) { it.copy(status = 0) }
+                    paused.add(chapterId)
+                    return
+                }
                 // 任务可能已被删除
                 if (store.downloads().none { it.chapterId == chapterId }) return
 
@@ -109,6 +138,14 @@ object DownloadManager {
         }
     }
 
+    private fun isOnWifi(context: Context): Boolean {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE)
+            as? android.net.ConnectivityManager ?: return true
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ||
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)
+    }
+
     /** 删除任务（可选删文件） */
     fun remove(store: LocalStore, chapterId: String, deleteFiles: Boolean, context: Context) {
         if (deleteFiles) {
@@ -132,8 +169,8 @@ object DownloadManager {
                 running.add(task.chapterId)
                 scope.launch {
                     try {
-                        semaphore.withPermit {
-                            runTask(context, store, repo, task.albumId, task.chapterId, task.chapterName)
+                        withDynamicPermit(store.downloadParallel) {
+                            runTask(context, store, repo, task.albumId, task.chapterId, task.chapterName, store)
                         }
                     } finally {
                         running.remove(task.chapterId)

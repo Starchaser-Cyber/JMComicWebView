@@ -45,6 +45,8 @@ sealed interface Route {
     data class Web(val url: String, val title: String, val isLogin: Boolean = false) : Route
     data class Comments(val albumId: String, val title: String) : Route
     data class Section(val section: io.github.starchaser.jmclient.data.model.HomeSection) : Route
+    data class AuthorPage(val name: String) : Route
+    data class TagPage(val name: String) : Route
     data class Favorites(val folderId: String = "0") : Route
     data object History : Route
 }

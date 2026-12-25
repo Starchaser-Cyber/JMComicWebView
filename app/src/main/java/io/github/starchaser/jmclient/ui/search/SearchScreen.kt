@@ -123,7 +123,6 @@ fun SearchScreen(
                 "author" -> SearchScope.Author
                 "tag" -> SearchScope.Tag
                 "actor" -> SearchScope.Actor
-                "site" -> SearchScope.Site
                 else -> SearchScope.Work
             }
         )

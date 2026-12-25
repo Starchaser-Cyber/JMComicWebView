@@ -96,6 +96,7 @@ fun DetailScreen(
     onOpenWeb: () -> Unit,
     onOpenComments: () -> Unit = {},
     onOpenTag: (String, String) -> Unit = { _, _ -> },
+    onOpenAuthor: (String) -> Unit = {},
     syncEngine: io.github.starchaser.jmclient.data.sync.SyncEngine,
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -189,7 +190,10 @@ fun DetailScreen(
                     onOpenAlbum = onOpenAlbum,
                     onOpenComments = onOpenComments,
                     onOpenTag = onOpenTag,
+                    onOpenAuthor = onOpenAuthor,
                     lastChapter = store.progress(albumId),
+                    repo = repo,
+                    store = store,
                 )
             }
         }
@@ -204,7 +208,13 @@ private fun DetailContent(
     onOpenAlbum: (String, String) -> Unit,
     onOpenComments: () -> Unit,
     onOpenTag: (String, String) -> Unit = { _, _ -> },
+    onOpenAuthor: (String) -> Unit = {},
+    repo: io.github.starchaser.jmclient.data.repo.JmRepository? = null,
+    store: io.github.starchaser.jmclient.data.store.LocalStore? = null,
 ) {
+    var selectMode by remember(detail.album.id) { mutableStateOf(false) }
+    var selectedIds by remember(detail.album.id) { mutableStateOf(setOf<String>()) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val album = detail.album
     // 三个标签页：介绍 / 目录 / 评论。目录是默认页，
     // 因为绝大多数人点进来就是要选话看。
@@ -213,6 +223,7 @@ private fun DetailContent(
     // 上次切到「漫畫介紹」后，之后进任何漫画都停在介绍页。
     // 现在按 albumId 加 key（换漫画必重置），默认值 0 = 漫畫介紹（按需求指定）。
     var tab by remember(detail.album.id) { mutableIntStateOf(0) }
+    var reverseChapter by remember(detail.album.id) { mutableStateOf(false) }
 
     // 滚动位置跨页面保留：从阅读器返回时停在原来的目录位置
     val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
@@ -252,7 +263,13 @@ private fun DetailContent(
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        listOfNotNull(album.author, "${album.chapterCount} 话").joinToString(" · "),
+                        album.author ?: "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White,
+                        modifier = Modifier.clickable { album.author?.let(onOpenAuthor) },
+                    )
+                    Text(
+                        "${album.chapterCount} 话",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.82f),
                     )
@@ -391,7 +408,7 @@ private fun DetailContent(
                 } else if (album.tags.isNotEmpty()) {
                     // 旧数据（1.1 及更早存的收藏/历史）只有扁平 tags，兜底平铺
                     item {
-                        FlowTags(album.tags) { t -> onOpenTag(t, "all") }
+                        FlowTags(album.tags) { t -> onOpenTag(t, "tag") }
                         Spacer(Modifier.height(16.dp))
                     }
                 }
@@ -413,30 +430,70 @@ private fun DetailContent(
                             modifier = Modifier.weight(1f),
                         )
                         Text(
-                            "两列",
+                            if (reverseChapter) "倒序" else "正序",
                             style = MaterialTheme.typography.labelSmall,
                             color = LocalStatusColors.current.accentInk,
+                            modifier = Modifier.clickable { reverseChapter = !reverseChapter }.padding(horizontal = 8.dp, vertical = 4.dp),
                         )
+                        Text(
+                            if (selectMode) "完成" else "批量下载",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = LocalStatusColors.current.accentInk,
+                            modifier = Modifier.clickable {
+                                if (selectMode) {
+                                    // 点击「完成」触发下载
+                                    val targets = detail.chapters.filter { it.id in selectedIds }
+                                    if (targets.isNotEmpty()) {
+                                        targets.forEach { c ->
+                                            io.github.starchaser.jmclient.data.download.DownloadManager.enqueue(
+                                                ctx, store!!, repo!!, album.id, album.title, c.id, c.name,
+                                            )
+                                        }
+                                        android.widget.Toast.makeText(ctx, "已加入 ${targets.size} 话下载", android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+                                    selectedIds = emptySet()
+                                }
+                                selectMode = !selectMode
+                            }.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                        if (selectMode) {
+                            Text(
+                                if (selectedIds.size == detail.chapters.size) "取消全选" else "全选",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = LocalStatusColors.current.accentInk,
+                                modifier = Modifier.clickable {
+                                    selectedIds = if (selectedIds.size == detail.chapters.size) emptySet()
+                                    else detail.chapters.map { it.id }.toSet()
+                                }.padding(horizontal = 4.dp, vertical = 4.dp),
+                            )
+                        }
                     }
                 }
                 if (detail.chapters.isEmpty()) {
                     item { EmptyBox("暂无章节，可能已下架", Modifier.height(120.dp)) }
                 } else {
                     item {
+                        val orderedChapters = if (reverseChapter) detail.chapters.reversed() else detail.chapters
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(3),
                             contentPadding = PaddingValues(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.height((((detail.chapters.size + 1) / 2) * 54 + 8).dp),
+                            modifier = Modifier.height((((detail.chapters.size + 2) / 3) * 58 + 8).dp),
                             userScrollEnabled = false,
                         ) {
-                            items(detail.chapters, key = { it.id }) { c ->
+                            items(orderedChapters, key = { it.id }) { c ->
                                 val isLast = lastChapter?.first == c.id
+                                val selected = c.id in selectedIds
                                 Surface(
-                                    onClick = { onRead(c) },
+                                    onClick = {
+                                        if (selectMode) {
+                                            selectedIds = if (selected) selectedIds - c.id else selectedIds + c.id
+                                        } else onRead(c)
+                                    },
                                     shape = RoundedCornerShape(10.dp),
-                                    color = if (isLast) MaterialTheme.colorScheme.primaryContainer
+                                    color = if (selected) MaterialTheme.colorScheme.primary
+                                    else if (isLast) MaterialTheme.colorScheme.primaryContainer
                                     else MaterialTheme.colorScheme.surfaceContainerLow,
                                 ) {
                                     Row(
@@ -448,7 +505,8 @@ private fun DetailContent(
                                             style = MaterialTheme.typography.bodySmall,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
-                                            color = if (isLast) MaterialTheme.colorScheme.onPrimaryContainer
+                                            color = if (selected) MaterialTheme.colorScheme.onPrimary
+                                            else if (isLast) MaterialTheme.colorScheme.onPrimaryContainer
                                             else MaterialTheme.colorScheme.onSurface,
                                             modifier = Modifier.weight(1f),
                                         )
@@ -549,17 +607,19 @@ private fun StatCell(value: String, label: String) {
 /** 可长按复制的車號。 */
 @Composable
 private fun SelectableText(text: String, color: androidx.compose.ui.graphics.Color) {
-    Text(
-        text,
-        style = MaterialTheme.typography.bodyMedium,
-        color = color,
-        modifier = Modifier
-            .background(
-                MaterialTheme.colorScheme.surfaceContainerLow,
-                RoundedCornerShape(8.dp),
-            )
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-    )
+    androidx.compose.foundation.text.selection.SelectionContainer {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = color,
+            modifier = Modifier
+                .background(
+                    MaterialTheme.colorScheme.surfaceContainerLow,
+                    RoundedCornerShape(8.dp),
+                )
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        )
+    }
 }
 
 /**

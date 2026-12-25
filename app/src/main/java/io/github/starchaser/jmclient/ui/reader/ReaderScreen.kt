@@ -16,6 +16,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Download
@@ -28,6 +31,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -57,6 +61,7 @@ import io.github.starchaser.jmclient.data.repo.RepoException
 import io.github.starchaser.jmclient.data.store.LocalStore
 import io.github.starchaser.jmclient.ui.component.ErrorBox
 import io.github.starchaser.jmclient.ui.component.LoadingBox
+import io.github.starchaser.jmclient.ui.vm.PageCache
 import io.github.starchaser.jmclient.ui.vm.ReaderViewModel
 import io.github.starchaser.jmclient.ui.vm.VmFactory
 import kotlinx.coroutines.Job
@@ -92,35 +97,81 @@ fun ReaderScreen(
     val images = st.images
     val loading = st.loading
     val error = st.error
-    // 默认零工具栏：看图时屏幕上只有图。点一下才浮出顶栏/底栏。
     var showBars by remember { mutableStateOf(false) }
     var currentPage by remember { mutableStateOf(0) }
     var toast by remember { mutableStateOf<String?>(null) }
-    val bg = readerBg(store.readerBackground)
+    var settingsTick by remember { mutableIntStateOf(0) }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) settingsTick++
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+    val readerMode = remember(settingsTick) { store.readerMode }
+    val bg = readerBg(remember(settingsTick) { store.readerBackground })
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
     val pageCount = images?.urls?.size ?: 0
-    // 列表状态提升到这里：底部进度条拖拽时直接驱动 LazyColumn 滚动
     val listState = rememberSaveable(saver = LazyListState.Saver) {
         LazyListState(
             firstVisibleItemIndex = currentPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0)),
         )
     }
-    // 进度条拖拽状态：拖拽期间禁止列表滚动回写滑块，否则会和手指打架
+    val pagerState = rememberPagerState(initialPage = 0) { pageCount.coerceAtLeast(1) }
     var sliderPos by remember { mutableFloatStateOf(0f) }
     var dragging by remember { mutableStateOf(false) }
     var seekJob by remember { mutableStateOf<Job?>(null) }
-    // 拖拽代数：只有最新一次拖拽的滚动任务才能解除闸门，避免被取消的旧任务回写
     var dragGen by remember { mutableIntStateOf(0) }
 
-    // 恢复阅读进度（缓存命中也要走）；列表已在别处则滚到恢复页
+    var progressRestored by remember(images?.chapterId) { mutableStateOf(false) }
+
+    // 恢复阅读进度（缓存命中也要走）：必须先恢复完再允许保存，避免 0 覆盖已存进度
     LaunchedEffect(images?.chapterId) {
-        if (images == null) return@LaunchedEffect
+        val im = images ?: return@LaunchedEffect
         val saved = store.progress(albumId)
-        if (saved != null && saved.first == chapterId) {
-            currentPage = saved.third
-            val target = saved.third.coerceIn(0, (images!!.urls.size - 1).coerceAtLeast(0))
-            if (listState.firstVisibleItemIndex != target) listState.scrollToItem(target)
+        val target = if (saved != null && saved.first == chapterId) {
+            saved.third.coerceIn(0, (im.urls.size - 1).coerceAtLeast(0))
+        } else 0
+        currentPage = target
+        sliderPos = target.toFloat()
+        if (readerMode == 1) listState.scrollToItem(target) else pagerState.scrollToPage(target)
+        progressRestored = true
+    }
+
+    // 模式切换时把当前页同步到另一种列表
+    LaunchedEffect(readerMode) {
+        if (progressRestored) {
+            if (readerMode == 1) listState.scrollToItem(currentPage)
+            else pagerState.scrollToPage(currentPage)
+        }
+    }
+
+    // 屏幕常亮
+    val activity = ctx as? android.app.Activity
+    DisposableEffect(settingsTick, activity) {
+        val win = activity?.window
+        if (store.keepScreenOn) {
+            win?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            win?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose { win?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    }
+
+    // 预载下一章
+    LaunchedEffect(images?.chapterId, settingsTick) {
+        if (images == null || !store.preloadNextChapter) return@LaunchedEffect
+        runCatching {
+            // 通过详情接口找下一章并预取图片到 PageCache
+            val detail = repo.album(albumId)
+            val curIdx = detail.chapters.indexOfFirst { it.id == images!!.chapterId }
+            val next = detail.chapters.getOrNull(curIdx + 1)
+            if (next != null && PageCache.chapterGet(next.id) == null) {
+                val ch = repo.chapter(next.id, next.name)
+                PageCache.chapterPut(next.id, ch)
+            }
         }
     }
 
@@ -129,9 +180,18 @@ fun ReaderScreen(
         if (!dragging) sliderPos = currentPage.toFloat()
     }
 
+    // 左右翻页时同步 currentPage
+    LaunchedEffect(readerMode) {
+        if (readerMode == 0) {
+            snapshotFlow { pagerState.currentPage }.collect { currentPage = it }
+        } else {
+            snapshotFlow { listState.firstVisibleItemIndex }.collect { currentPage = it }
+        }
+    }
+
     // 翻页即存进度
-    LaunchedEffect(currentPage, images) {
-        if (images != null && images!!.urls.isNotEmpty()) {
+    LaunchedEffect(currentPage, images, progressRestored) {
+        if (progressRestored && images != null && images!!.urls.isNotEmpty()) {
             store.saveProgressAsync(albumId, chapterId, chapterName, currentPage)
         }
     }
@@ -160,18 +220,32 @@ fun ReaderScreen(
         when {
             loading -> LoadingBox()
             error != null -> ErrorBox(error = error!!, onRetry = { vm.load(force = true) }, onOpenWeb = onOpenWeb)
-            images != null -> VerticalReader(
-                urls = images!!.urls,
-                scrambleId = images!!.scrambleId,
-                // 关键：分块数算法里的 aid 必须是章节(photo) id，不是作品(album) id。
-                // 多话作品只有第 1 话的 photo id 恰好等于 album id，
-                // 用 albumId 会让 60% 章节、88% 页面的块数算错，图片显示为错乱竖条。
-                aid = images!!.aid.ifBlank { albumId },
-                listState = listState,
-                onPageChanged = { currentPage = it },
-                onTap = { showBars = !showBars },
-                onSave = { url, idx -> saveImage(url, idx) },
-            )
+            images != null -> {
+                val im = images!!
+                val quality = when (remember(settingsTick) { store.imageQuality }) { 0 -> 720; 1 -> 1080; else -> 1920 }
+                if (readerMode == 0) {
+                    HorizontalReader(
+                        urls = im.urls,
+                        scrambleId = im.scrambleId,
+                        aid = im.aid.ifBlank { albumId },
+                        pagerState = pagerState,
+                        onTap = { showBars = !showBars },
+                        onSave = { url, idx -> saveImage(url, idx) },
+                        maxWidth = quality,
+                    )
+                } else {
+                    VerticalReader(
+                        urls = im.urls,
+                        scrambleId = im.scrambleId,
+                        aid = im.aid.ifBlank { albumId },
+                        listState = listState,
+                        onPageChanged = { currentPage = it },
+                        onTap = { showBars = !showBars },
+                        onSave = { url, idx -> saveImage(url, idx) },
+                        maxWidth = quality,
+                    )
+                }
+            }
         }
 
         // 顶栏
@@ -193,7 +267,7 @@ fun ReaderScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            "上下滑动 · 长按保存",
+                            if (readerMode == 1) "上下滑动 · 长按保存" else "左右翻页 · 长按保存",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White.copy(alpha = 0.7f),
                         )
@@ -247,8 +321,11 @@ fun ReaderScreen(
                             "${currentPage + 1} / ${images!!.urls.size}",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(6.dp))
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
                         )
+                        Spacer(Modifier.weight(1f))
                         Text(
                             chapterName,
                             style = MaterialTheme.typography.labelSmall,
@@ -274,7 +351,8 @@ fun ReaderScreen(
                                 val gen = ++dragGen
                                 seekJob = scope.launch {
                                     try {
-                                        listState.animateScrollToItem(target)
+                                        if (readerMode == 1) listState.animateScrollToItem(target)
+                                        else pagerState.animateScrollToPage(target)
                                     } finally {
                                         // 只有最新一次拖拽的任务能解除闸门；
                                         // 列表手势打断动画时 dragGen 未变，同样会解除
@@ -298,6 +376,45 @@ fun ReaderScreen(
 }
 
 @Composable
+private fun HorizontalReader(
+    urls: List<String>,
+    scrambleId: String,
+    aid: String,
+    pagerState: androidx.compose.foundation.pager.PagerState,
+    onTap: () -> Unit,
+    onSave: (String, Int) -> Unit,
+    maxWidth: Int,
+) {
+    HorizontalPager(
+        state = pagerState,
+        modifier = Modifier.fillMaxSize(),
+    ) { idx ->
+        Box(
+            Modifier
+                .fillMaxSize()
+                .pointerInput(urls[idx]) {
+                    detectTapGestures(
+                        onTap = { onTap() },
+                        onLongPress = { onSave(urls[idx], idx) },
+                    )
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            JmAsyncImage(
+                url = urls[idx],
+                scrambleId = scrambleId,
+                aid = aid,
+                contentScale = ContentScale.Fit,
+                contentDescription = "第 ${idx + 1} 页",
+                modifier = Modifier.fillMaxSize(),
+                autoHeight = false,
+                maxWidth = maxWidth,
+            )
+        }
+    }
+}
+
+@Composable
 private fun VerticalReader(
     urls: List<String>,
     scrambleId: String,
@@ -306,11 +423,8 @@ private fun VerticalReader(
     onPageChanged: (Int) -> Unit,
     onTap: () -> Unit,
     onSave: (String, Int) -> Unit,
+    maxWidth: Int = 1080,
 ) {
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.firstVisibleItemIndex }.collect { onPageChanged(it) }
-    }
-
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
@@ -337,6 +451,7 @@ private fun VerticalReader(
                     // 必须开：外层只给了 fillMaxWidth()，高度约束是 0..Infinity，
                     // 不自撑高度的话 Canvas 高度为 0，长条漫一行都画不出来。
                     autoHeight = true,
+                    maxWidth = maxWidth,
                 )
             }
         }

@@ -89,7 +89,7 @@ fun SectionScreen(
     LaunchedEffect(section.key) { load(1, append = false) }
 
     // 滑到底触发加载下一页
-    val reachedBottom by remember {
+    val reachedBottom by remember(albums.size) {
         derivedStateOf {
             val last = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
             last >= albums.size - 4 && albums.isNotEmpty()

@@ -76,20 +76,22 @@ Windows 模拟器截图（统一 1080×2400，已去除状态栏），覆盖 1.1
 
 前往 [Releases](https://github.com/Starchaser-Cyber/JMComicWebView/releases) 下载最新 APK。
 
-当前版本 **v1.3.0**（versionCode 13）：[直接下载 APK](https://github.com/Starchaser-Cyber/JMComicWebView/releases/download/v1.3.0/JMComic%2B-1.3.0-release.apk)
+当前版本 **v1.3.1**（versionCode 14）：[直接下载 APK](https://github.com/Starchaser-Cyber/JMComicWebView/releases/download/v1.3.1/JMComic%2B-1.3.1-release.apk)
 
 | 项目 | 值 |
 | --- | --- |
-| 文件名 | `JMComic+-1.3.0-release.apk` |
-| 大小 | 52,971,558 字节 |
-| SHA-256 | `a6795d674f2668e87082e9cb7595ec3b87566fcdea1a98e07785ae4d33e74748` |
+| 文件名 | `JMComic+-1.3.1-release.apk` |
+| 大小 | 53119014 字节 |
+| SHA-256 | `38ade278ef32346db30ab51e39554d4433d8e327a87d7e9eda20914e979826c3` |
 
-1.3.0 更新要点：
+1.3.1 更新要点：
 
-1. 分类页删除「加载更多」按钮，下滑到底自动加载并显示「已经到底了」。
-2. 跨页面切换零闪烁，返回后列表位置、筛选折叠状态、阅读进度原样保留。
-3. 阅读器新增可拖动进度条，支持点击跳转任意页，页码与画面实时同步。
-4. 修复 12 个二级页顶栏与状态栏重叠、独立页缺少返回箭头的问题。
+1. 修复分类页下滑几行后进入详情再返回会回到最顶部的问题（改为 ViewModel 状态管理）。
+2. 修复作者/标签/角色搜索：站点真实搜索统一走 `/search/photos` 加 `main_tag` 参数，原先 `/search/author` 等路径会被重定向到首页。
+3. 阅读器新增左右翻页模式（HorizontalPager），修复重新进入时进度被重置为第 1 页。
+4. 修复五个失效设置项：屏幕常亮、图片清晰度、同时下载章节数、仅 Wi-Fi 下载、预载下一章。
+5. 修复评论翻页遮挡已看内容、关于页版本号写死、車號无法复制、详情标题误取「叙述：」的问题。
+6. 新增功能：作者主页、标签聚合页、章节正序/倒序、收藏分组管理、批量下载、历史云端合并。
 
 安装时系统会提示「允许安装未知来源应用」，这是安卓对非应用商店安装包的正常提示，按需授权即可。从 1.1.0 起使用统一签名证书，可直接覆盖升级。
 

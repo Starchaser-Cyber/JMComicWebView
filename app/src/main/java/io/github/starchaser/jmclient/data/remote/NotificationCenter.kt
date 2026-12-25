@@ -66,8 +66,12 @@ class NotificationCenter(private val store: LocalStore) {
      * type=update 且 versionCode <= 当前版本，或 id 带 update- 但版本不新。
      */
     fun pruneStaleUpdates(currentVersion: Int) {
+        // 只清理已安装或比当前版本还旧的更新通知；dismissedVersion 对应的新版本通知保留
+        val keepVersion = store.dismissedVersion
         val list = notifications().filterNot { n ->
-            (n.type == "update" || n.id.startsWith("update-")) && n.versionCode <= currentVersion
+            (n.type == "update" || n.id.startsWith("update-")) &&
+                n.versionCode <= currentVersion &&
+                n.versionCode < keepVersion
         }
         if (list.size != notifications().size) {
             store.notificationsJson = json.encodeToString(list)

@@ -442,15 +442,17 @@ fun JmAsyncImage(
     autoHeight: Boolean = false,
     /** autoHeight 时位图未就绪前的占位比例（宽/高），用来避免布局跳动 */
     placeholderAspect: Float = 0.55f,
+    /** 解码最大宽度，对应设置页「图片清晰度」 */
+    maxWidth: Int = 1080,
 ) {
     var bitmap by remember(url) { mutableStateOf<android.graphics.Bitmap?>(null) }
     var failed by remember(url) { mutableStateOf(false) }
 
-    LaunchedEffect(url, scrambleId, aid) {
+    LaunchedEffect(url, scrambleId, aid, maxWidth) {
         failed = false
         bitmap = null
         try {
-            val bmp = JmImage.load(url, scrambleId, aid)
+            val bmp = JmImage.load(url, scrambleId, aid, maxWidth)
             if (bmp == null) failed = true else bitmap = bmp
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e

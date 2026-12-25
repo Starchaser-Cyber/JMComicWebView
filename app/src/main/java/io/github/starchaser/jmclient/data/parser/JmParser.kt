@@ -151,9 +151,24 @@ object JmParser {
             )
         }
 
-        val title = doc.selectFirst("h2")?.text()
-            ?: doc.selectFirst("h1")?.text()
+        // 标题优先取 og:title / 专辑标题元素 / URL slug，避开「敘述：」等 h2_info 小标题
+        val ogTitle = doc.selectFirst("meta[property=og:title]")?.attr("content")?.trim()
+            ?.takeIf { it.isNotBlank() && !it.contains("敘述") && !it.contains("叙述") }
+        val h1Title = doc.selectFirst("h1")?.text()?.trim()?.takeIf { it.isNotBlank() }
+        val slugTitle = runCatching {
+            java.net.URLDecoder.decode(doc.location().substringAfter("/album/$albumId/").substringBefore("?"), "UTF-8")
+                .replace('-', ' ').trim()
+        }.getOrNull()?.takeIf { it.isNotBlank() && it.length >= 2 }
+        val rawTitle = ogTitle ?: h1Title ?: slugTitle
+            ?: doc.select("h2:not(.h2_info)").firstOrNull()?.text()
             ?: doc.title().substringBefore("|").trim()
+        val title = rawTitle
+            .replace(Regex("""RGDESC\w*"""), "")
+            .replace(Regex("""\s+Comics\s*-\s*禁漫天堂.*$"""), "")
+            .replace(Regex("""\s*-\s*禁漫天堂$"""), "")
+            .replace(Regex("""^\d+\s*-\s*(?=\S{2,})"""), "")
+            .trim()
+            .ifBlank { "JM$albumId" }
 
         val author = doc.select("a[href*=/author/]").firstOrNull()?.text()
             ?: doc.select(".author").firstOrNull()?.text()
@@ -282,13 +297,24 @@ object JmParser {
 
         for ((raw, type) in typeMap) {
             val span = block.selectFirst("span[data-type=$raw]") ?: continue
-            span.select("a[href*=/search/photos]").forEach { a ->
+            // 扩展选择器：不只认 /search/photos，作者/角色/标签链接都要提取
+            span.select("a[href*=/search/]").forEach { a ->
                 val value = a.text().trim()
                 if (value.isBlank()) return@forEach
-                val query = SEARCH_QUERY.find(a.attr("href"))?.groupValues?.get(1)
+                val href = a.attr("href")
+                // 从完整 href 提取 search_query，保留其他参数（如 main_tag=3）
+                val query = SEARCH_QUERY.find(href)?.groupValues?.get(1)
                     ?.let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrNull() }
                     ?: value
-                out += TagItem(type = type, value = value, query = query)
+                // 保存完整搜索路径，供跳转时直接使用
+                val mtMatch = Regex("""[?&]main_tag=(\d+)""").find(href)
+                val searchPath = when {
+                    mtMatch != null -> "main_tag=" + mtMatch.groupValues[1]
+                    href.contains("/search/author") -> "main_tag=2"
+                    href.contains("/search/actor") -> "main_tag=4"
+                    else -> ""
+                }
+                out += TagItem(type = type, value = value, query = query, searchPath = searchPath)
             }
         }
 

@@ -10,13 +10,23 @@ import kotlinx.serialization.json.Json
 /** 收藏、历史、搜索记录、阅读进度的本地存储。用 SharedPreferences + JSON，避免引入数据库层。 */
 class LocalStore(context: Context) {
 
+    private val contextRef = context.applicationContext
+
     private val sp: SharedPreferences =
         context.applicationContext.getSharedPreferences("jm_local", Context.MODE_PRIVATE)
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     // ---------- 收藏 ----------
-    fun favorites(): List<Album> = readAlbums(KEY_FAV)
+    fun favorites(): List<Album> {
+        val list = readAlbums(KEY_FAV)
+        if (!customFoldersLoggedIn() && list.any { it.syncState == SyncState.PENDING_REMOVE }) {
+            val cleaned = list.filterNot { it.syncState == SyncState.PENDING_REMOVE }
+            writeAlbums(KEY_FAV, cleaned)
+            return cleaned
+        }
+        return list
+    }
 
     fun isFavorite(id: String): Boolean = favorites().any { it.id == id }
 
@@ -67,8 +77,16 @@ class LocalStore(context: Context) {
     fun visibleFavoriteCount(): Int = visibleFavorites().size
 
     /** 待同步的条目（上传 + 删除），给书架页显示「N 条待同步」 */
-    fun pendingSyncCount(): Int =
-        favorites().count { it.syncState == SyncState.PENDING_UPLOAD || it.syncState == SyncState.PENDING_REMOVE }
+    fun pendingSyncCount(): Int {
+        val all = favorites()
+        return all.count { it.syncState == SyncState.PENDING_UPLOAD } +
+            if (customFoldersLoggedIn()) all.count { it.syncState == SyncState.PENDING_REMOVE } else 0
+    }
+
+    private fun customFoldersLoggedIn(): Boolean =
+        io.github.starchaser.jmclient.data.net.JmSession.savedName(
+            contextRef.applicationContext
+        )?.isNotBlank() == true
 
     /** 整体替换收藏列表（同步完成后调用） */
     fun replaceFavorites(list: List<Album>) = writeAlbums(KEY_FAV, list)
@@ -310,7 +328,70 @@ class LocalStore(context: Context) {
 
     fun favoritesIn(folderId: String): List<Album> {
         val visible = visibleFavorites()
-        return if (folderId == "0") visible else visible.filter { it.folderId == folderId }
+        return when (folderId) {
+            "0" -> visible
+            "default" -> visible.filter { it.folderId.isNullOrBlank() }
+            else -> visible.filter { it.folderId == folderId }
+        }
+    }
+
+    // ---------- 收藏分组管理（FEAT-01） ----------
+
+    /** 全部分组名（不含「默认分组」，默认分组恒存在 id="0"） */
+    fun customFolders(): List<String> {
+        val raw = sp.getString(KEY_CUSTOM_FOLDERS, "") ?: ""
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            json.decodeFromString<List<String>>(raw).filter { it.isNotBlank() }.distinct()
+        }.getOrDefault(emptyList())
+    }
+
+    fun createFolder(name: String) {
+        val clean = name.trim().take(20)
+        if (clean.isBlank() || clean == "默认分组") return
+        val list = customFolders().toMutableList()
+        if (clean !in list) {
+            list.add(clean)
+            saveFolders(list)
+        }
+    }
+
+    fun renameFolder(oldName: String, newName: String) {
+        val clean = newName.trim().take(20)
+        if (oldName.isBlank() || clean.isBlank()) return
+        val list = customFolders().toMutableList()
+        val idx = list.indexOf(oldName)
+        if (idx >= 0 && clean !in list) {
+            list[idx] = clean
+            saveFolders(list)
+            // 迁移该分组下所有收藏的 folderId
+            val updated = favorites().map {
+                if (it.folderId == oldName) it.copy(folderId = clean) else it
+            }
+            writeAlbums(KEY_FAV, updated)
+        }
+    }
+
+    fun deleteFolder(name: String) {
+        if (name.isBlank()) return
+        saveFolders(customFolders().filterNot { it == name })
+        // 删除分组时，该分组内的收藏回到默认分组（不删除收藏本身）
+        val updated = favorites().map {
+            if (it.folderId == name) it.copy(folderId = null) else it
+        }
+        writeAlbums(KEY_FAV, updated)
+    }
+
+    /** 设置收藏所在分组：folderId 为 null 表示默认分组 */
+    fun assignFavoriteToFolder(albumId: String, folderName: String?) {
+        val updated = favorites().map {
+            if (it.id == albumId) it.copy(folderId = folderName) else it
+        }
+        writeAlbums(KEY_FAV, updated)
+    }
+
+    private fun saveFolders(list: List<String>) {
+        sp.edit().putString(KEY_CUSTOM_FOLDERS, json.encodeToString(list)).apply()
     }
 
     // ---------- 内部 ----------
@@ -349,5 +430,6 @@ class LocalStore(context: Context) {
         private const val KEY_LAST_CHECK = "last_update_check"
         private const val KEY_DISMISSED_VER = "dismissed_version"
         private const val KEY_NOTIFICATIONS = "notifications"
+        private const val KEY_CUSTOM_FOLDERS = "custom_folders"
     }
 }

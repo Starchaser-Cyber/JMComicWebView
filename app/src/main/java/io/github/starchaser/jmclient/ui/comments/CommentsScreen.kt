@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import io.github.starchaser.jmclient.data.model.Comment
 import io.github.starchaser.jmclient.ui.component.EmptyBox
 import io.github.starchaser.jmclient.ui.component.LoadingBox
+import io.github.starchaser.jmclient.ui.component.ErrorBox
 import io.github.starchaser.jmclient.data.model.AppError
 import io.github.starchaser.jmclient.data.repo.JmRepository
 import io.github.starchaser.jmclient.data.repo.RepoException
@@ -73,31 +74,55 @@ fun CommentsScreen(
 ) {
     var comments by remember { mutableStateOf<List<Comment>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
+    var loadingMore by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf(store.commentDraft(albumId)) }
     var sendState by remember { mutableStateOf(SendState.Idle) }
     var replyTo by remember { mutableStateOf<Comment?>(null) }
     var page by remember { mutableStateOf(1) }
+    var nextPage by remember { mutableStateOf(1) }
     var errorText by remember { mutableStateOf<String?>(null) }
     var noMore by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     // 滚动位置跨页面保留：进回复/详情再返回时停在原位置
     val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
 
-    LaunchedEffect(albumId, page) {
+    var reloadTick by remember { mutableStateOf(0) }
+    LaunchedEffect(albumId, reloadTick) {
         loading = true
-        // 第 1 页替换，后续页追加（原来每次都整体替换，翻页会丢掉前面的评论）
-        val fetched = try {
-            repo.comments(albumId, page)
+        try {
+            comments = repo.comments(albumId, 1)
+            page = 1
+            nextPage = 2
+            errorText = null
+            noMore = comments.isEmpty()
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             errorText = (e as? RepoException)?.error?.message ?: "评论加载失败"
-            emptyList()
+        } finally {
+            loading = false
         }
-        comments = if (page == 1) fetched else (comments + fetched).distinctBy { it.id }
-        // 本页没有新增就说明到底了，别再让用户点「加载更多」
-        if (page > 1 && fetched.isEmpty()) noMore = true
-        loading = false
+    }
+
+    fun loadMore() {
+        if (loadingMore || loading || noMore) return
+        scope.launch {
+            loadingMore = true
+            try {
+                val fetched = repo.comments(albumId, nextPage)
+                comments = (comments + fetched).distinctBy { it.id }
+                page = nextPage
+                nextPage = nextPage + 1
+                if (fetched.isEmpty()) noMore = true
+                errorText = null
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                errorText = (e as? RepoException)?.error?.message ?: "加载更多失败"
+            } finally {
+                loadingMore = false
+            }
+        }
     }
 
     fun doSend() {
@@ -228,7 +253,13 @@ fun CommentsScreen(
         Box(Modifier.padding(pad).fillMaxSize()) {
             when {
                 loading -> LoadingBox()
-                comments.isEmpty() -> EmptyBox("还没有评论，来发第一条")
+                comments.isEmpty() -> {
+                    if (errorText != null) ErrorBox(
+                        error = AppError.Unknown(errorText!!),
+                        onRetry = { reloadTick++ },
+                        onOpenWeb = { },
+                    ) else EmptyBox("还没有评论，来发第一条")
+                }
                 else -> LazyColumn(state = listState, contentPadding = PaddingValues(vertical = 8.dp)) {
                     items(comments, key = { it.id }) { c ->
                         CommentRow(
@@ -237,13 +268,32 @@ fun CommentsScreen(
                             onLike = { /* 点赞接口不稳定，暂只本地反馈 */ },
                         )
                     }
-                    if (!noMore) {
-                        item {
+                    if (loadingMore) {
+                        item(key = "loading_more") {
                             Row(
                                 Modifier.fillMaxWidth().padding(12.dp),
                                 horizontalArrangement = Arrangement.Center,
                             ) {
-                                TextButton(onClick = { page++ }) { Text("加载更多") }
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(24.dp),
+                                    strokeWidth = 2.dp,
+                                )
+                            }
+                        }
+                    } else if (!noMore) {
+                        item(key = "load_more_btn") {
+                            Column(
+                                Modifier.fillMaxWidth().padding(8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                if (errorText != null) {
+                                    Text(
+                                        errorText!!,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                                TextButton(onClick = { loadMore() }) { Text("加载更多") }
                             }
                         }
                     }
@@ -255,7 +305,8 @@ fun CommentsScreen(
 
 @Composable
 private fun CommentRow(comment: Comment, onReply: () -> Unit, onLike: () -> Unit) {
-    var liked by remember { mutableStateOf(comment.isLiked) }
+    var liked by remember(comment.isLiked) { mutableStateOf(comment.isLiked) }
+    var likeCount by remember(comment.likes) { mutableStateOf(comment.likes) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -300,7 +351,7 @@ private fun CommentRow(comment: Comment, onReply: () -> Unit, onLike: () -> Unit
             Modifier.padding(start = 39.dp, top = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = { liked = !liked; onLike() }, modifier = Modifier.size(28.dp)) {
+            IconButton(onClick = { liked = !liked; likeCount = (likeCount + if (liked) 1 else -1).coerceAtLeast(0); onLike() }, modifier = Modifier.size(28.dp)) {
                 Icon(
                     if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                     contentDescription = "点赞",
@@ -309,7 +360,7 @@ private fun CommentRow(comment: Comment, onReply: () -> Unit, onLike: () -> Unit
                 )
             }
             Text(
-                "${comment.likes}",
+                "$likeCount",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

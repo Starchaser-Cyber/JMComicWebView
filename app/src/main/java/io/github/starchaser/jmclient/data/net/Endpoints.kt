@@ -25,9 +25,20 @@ object Endpoints {
         return "$base?o=$order&t=$time&page=$page"
     }
 
+    /** 统一搜索：main_tag 0=名称 1=作品 2=作者 3=标签 4=人物 */
+    fun searchPhotos(keyword: String, mainTag: Int, order: String = "mr", time: String = "a", page: Int = 1): String {
+        val enc = java.net.URLEncoder.encode(keyword, "UTF-8")
+        val mt = if (mainTag < 0) "" else "&main_tag=$mainTag"
+        return "/search/photos?search_query=$enc$mt&o=$order&t=$time&page=$page"
+    }
+
+    fun searchBlogs(keyword: String, page: Int = 1): String {
+        val enc = java.net.URLEncoder.encode(keyword, "UTF-8")
+        return "/search/blogs?search_query=$enc&page=$page"
+    }
+
     /** 标签搜索：main_tag=3 表示按标签搜 */
-    fun tagSearch(tag: String, page: Int = 1): String =
-        "/search/photos?search_query=${java.net.URLEncoder.encode(tag, "UTF-8")}&main_tag=3&page=$page"
+    fun tagSearch(tag: String, page: Int = 1): String = searchPhotos(tag, 3, page = page)
 
     /**
      * 详情页。

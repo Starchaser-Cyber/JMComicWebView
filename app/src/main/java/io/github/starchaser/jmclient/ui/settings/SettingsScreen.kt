@@ -348,9 +348,9 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Column {
-                        Text("JMComic+ 2.2.0", style = MaterialTheme.typography.bodyLarge)
+                        Text("JMComic+ ${io.github.starchaser.jmclient.BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyLarge)
                         Text(
-                            "版本 22 · GPL-3.0 开源",
+                            "版本 ${io.github.starchaser.jmclient.BuildConfig.VERSION_CODE} · GPL-3.0 开源",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

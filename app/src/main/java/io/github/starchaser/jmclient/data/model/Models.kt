@@ -40,7 +40,7 @@ enum class TagType {
             ACTOR -> "actor"
             TAGS -> "tag"
             AUTHOR -> "author"
-            UPLOADER -> "all"
+            UPLOADER -> "works"
         }
 }
 
@@ -55,6 +55,8 @@ data class TagItem(
     val type: TagType,
     val value: String,
     val query: String = value,
+    /** 完整搜索路径（含参数），供跳转时直接使用 */
+    val searchPath: String = "",
 )
 
 /**
@@ -183,12 +185,11 @@ data class SearchResult(
 )
 
 /** 搜索范围：作品 / 作者 / 标签 / 角色 / 站点 */
-enum class SearchScope(val label: String, val path: String) {
-    Work("作品", "/search/photos"),
-    Author("作者", "/search/author"),
-    Tag("标签", "/search/tag"),
-    Actor("角色", "/search/actor"),
-    Site("站点", "/search/site"),
+enum class SearchScope(val label: String, val mainTag: Int) {
+    Work("作品", 0),
+    Author("作者", 2),
+    Tag("标签", 3),
+    Actor("角色", 4),
 }
 
 /**

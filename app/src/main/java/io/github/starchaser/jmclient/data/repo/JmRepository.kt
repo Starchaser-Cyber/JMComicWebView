@@ -58,6 +58,11 @@ class JmRepository {
     /** 标签搜索（附加筛选用） */
     suspend fun byTag(tag: String, page: Int = 1): SearchResult = catalog.byTag(tag, page)
 
+    suspend fun searchAuthor(name: String, page: Int = 1): SearchResult =
+        catalog.search(name, page, io.github.starchaser.jmclient.data.model.SearchFilter(
+            scope = io.github.starchaser.jmclient.data.model.SearchScope.Author,
+        ))
+
     /** 首页热门标签 */
     suspend fun hotTags(): List<String> = catalog.hotTags()
 

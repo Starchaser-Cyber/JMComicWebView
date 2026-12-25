@@ -130,18 +130,9 @@ class CatalogRepo(private val http: SiteHttp) {
         filter: SearchFilter = SearchFilter(),
     ): SearchResult = guard {
         val path = when {
-            // 只选筛选不输关键词：走榜单页
             keyword.isBlank() -> Endpoints.albums(filter.order.value, filter.timeRange, page)
-
-            filter.scope == SearchScope.Work ->
-                Endpoints.search(
-                    Endpoints.SEARCH_PHOTOS, enc(keyword),
-                    filter.order.value, filter.timeRange, page,
-                )
-
-            // 其它范围也要带排序参数（原来丢掉了）
-            else -> Endpoints.search(
-                scopePath(filter.scope), enc(keyword),
+            else -> Endpoints.searchPhotos(
+                keyword, filter.scope.mainTag,
                 filter.order.value, filter.timeRange, page,
             )
         }
@@ -151,14 +142,6 @@ class CatalogRepo(private val http: SiteHttp) {
             totalPage = JmParser.parseTotalPage(doc),
             currentPage = page,
         )
-    }
-
-    private fun scopePath(scope: SearchScope): String = when (scope) {
-        SearchScope.Work -> Endpoints.SEARCH_PHOTOS
-        SearchScope.Author -> Endpoints.SEARCH_AUTHOR
-        SearchScope.Tag -> Endpoints.SEARCH_TAG
-        SearchScope.Actor -> Endpoints.SEARCH_ACTOR
-        SearchScope.Site -> Endpoints.SEARCH_SITE
     }
 
     // ---------- 详情 / 章节 ----------

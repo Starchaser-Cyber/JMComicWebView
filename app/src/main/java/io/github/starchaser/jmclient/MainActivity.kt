@@ -170,7 +170,14 @@ private fun AppRoot(
                 onOpenAlbum = { id, t -> nav.push(Route.Detail(id, t)) },
                 onOpenWeb = { nav.push(Route.Web(repo.activeMirror, "验证")) },
                 onOpenComments = { nav.push(Route.Comments(r.albumId, r.title ?: "评论")) },
-                onOpenTag = { kw, scope -> nav.push(Route.SearchWithKeyword(kw, scope)) },
+                onOpenTag = { kw, scope ->
+                    when (scope) {
+                        "author" -> nav.push(Route.AuthorPage(kw))
+                        "tag" -> nav.push(Route.TagPage(kw))
+                        else -> nav.push(Route.SearchWithKeyword(kw, scope))
+                    }
+                },
+                onOpenAuthor = { name -> nav.push(Route.AuthorPage(name)) },
                 syncEngine = syncEngine,
             )
 
@@ -266,6 +273,24 @@ private fun AppRoot(
                         runSyncAfterLogin()
                     }
                 },
+            )
+
+            is Route.AuthorPage -> io.github.starchaser.jmclient.ui.aggregation.AggregationScreen(
+                kind = io.github.starchaser.jmclient.ui.aggregation.AggregationKind.Author,
+                name = r.name,
+                repo = repo,
+                onBack = { nav.pop() },
+                onOpenAlbum = { a -> nav.push(Route.Detail(a.id, a.title)) },
+                onOpenWeb = { nav.push(Route.Web(repo.activeMirror, "验证")) },
+            )
+
+            is Route.TagPage -> io.github.starchaser.jmclient.ui.aggregation.AggregationScreen(
+                kind = io.github.starchaser.jmclient.ui.aggregation.AggregationKind.Tag,
+                name = r.name,
+                repo = repo,
+                onBack = { nav.pop() },
+                onOpenAlbum = { a -> nav.push(Route.Detail(a.id, a.title)) },
+                onOpenWeb = { nav.push(Route.Web(repo.activeMirror, "验证")) },
             )
 
             is Route.Section -> io.github.starchaser.jmclient.ui.section.SectionScreen(
