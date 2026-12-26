@@ -22,16 +22,16 @@ JMComic+ 是一款使用 Kotlin + Jetpack Compose 开发的 Android 第三方客
 
 ## 📥 下载与安装
 
-### 当前版本：**v1.3.2**（versionCode 15）
+### 当前版本：**v1.3.3**（versionCode 16）
 
 - **下载页面**：[GitHub Releases](https://github.com/Starchaser-Cyber/JMComicWebView/releases)
-- **直接下载 APK**：[JMComic+-1.3.2-release.apk](https://github.com/Starchaser-Cyber/JMComicWebView/releases/download/v1.3.2/JMComic%2B-1.3.2-release.apk)
+- **直接下载 APK**：[JMComic+-1.3.3-release.apk](https://github.com/Starchaser-Cyber/JMComicWebView/releases/download/v1.3.3/JMComic%2B-1.3.2-release.apk)
 
 | 项目 | 值 |
 | --- | --- |
-| 文件名 | `JMComic+-1.3.2-release.apk` |
-| 文件大小 | 53,119,014 字节（约 50.65 MB） |
-| SHA-256 | `9866dac965f296e97c4b85c02e52b0531cf98032b8c0942de21ebbda0caffff7` |
+| 文件名 | `JMComic+-1.3.3-release.apk` |
+| 文件大小 | 53,168,166 字节（约 50.7 MB） |
+| SHA-256 | `e642400057de984f233b3d8d5d5a7963deb043273ba0706fed31ddc0de1c9f7f` |
 | 最低系统要求 | Android 10（API 29）及以上 |
 | 目标系统版本 | Android 15+（compileSdk 37 / targetSdk 37） |
 
@@ -167,6 +167,20 @@ JMComic+ 是一款使用 Kotlin + Jetpack Compose 开发的 Android 第三方客
 ---
 
 ## 📝 更新记录
+
+### v1.3.3（2026-12-26 · versionCode 16）
+
+**账号登录与书架同步重构（修复登录闪烁、头像缺失、历史占位与收藏同步失败）**
+
+- **统一登录态与书架数据源**：新增全局 `SessionStore` 与 `LibraryStore`（`StateFlow`），「我的」与「书架」观察同一份实时数据。登录后切 tab 不再闪回「未登录」，历史/收藏合并后数量即时联动。
+- **修复登录后跳转错乱**：WebView 登录成功回调增加原子去重（`AtomicBoolean`），只触发一次 `onLoginSuccess`；新增 `NavController.popLoginFlow()` 只弹掉 Web 登录页与原生登录页两层，不再误弹到其它页面。
+- **修复登录误判**：站点 2026 起会话存储在 `AVS` Cookie 中，不再使用旧版 `ipb_member_id`；原先按旧 Cookie 判定导致登录后不识别。同时处理 `.domain` 与 host-only 同名 `AVS` 重复导致的请求串 Cookie 问题，登录成功后自动收敛为唯一会话 Cookie。
+- **修复原生登录误报「密码错误」**：改用站点真实 AJAX 登录协议（`submit_login=1` + `X-Requested-With`），按返回 JSON `status`（1=成功）判定结果。
+- **真实昵称与头像**：昵称优先从个人中心链接 `/user/{name}` 或 `.user-name` 提取（不再误取「個人資料」「已登录用户」）；头像通过 `img.header-personal-avatar` 及 `/media/users/` 提取，个人主页 URL 修正与相对封面解析修复。
+- **修复云端收藏同步失败**：站点真实收藏页路径为 `/user/{username}/favorite/albums`（原代码用 `/favorite/albums` 返回 404），历史路径为 `/user/{username}/favorite/watchlist`（原 `/user/history` 错误）。进入书架自动同步收藏，同步状态只在真正成功后显示「已同步 HH:mm」。
+- **安全合并防误删**：收藏页与历史页校验登出链接存在且 URL 正确（防止把重定向到个人主页的页面误当成列表）；本地已有已同步收藏而云端返回空列表时中止合并并保留本地数据；退出登录只清会话 Cookie，不删除本地收藏。
+- **历史分页拉取与元数据自动补全**：云端历史最多拉 5 页并去重；封面使用 `cdn-msp` 图片域并去除空 `?v=` 参数；占位标题、旧封面失效条目由 `AlbumMetadataHydrator` 自动请求详情补齐标题、作者和封面，无需点击即可正常显示。
+- **其它**：绝对 URL 请求不再与镜像前缀重复拼接；网络请求超时/SSL 中断自动重试 3 次；启动公告弹窗同一内容只弹一次（通知中心仍保留记录）。
 
 ### v1.3.2（2026-12-25 · versionCode 15）
 

@@ -42,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -81,23 +82,33 @@ fun AccountScreen(
     onOpenSettings: () -> Unit,
 ) {
     val ctx = LocalContext.current
-    var profile by remember { mutableStateOf<UserProfile?>(null) }
-    var loading by remember { mutableStateOf(true) }
-    val scope = rememberCoroutineScope()
+    val session by io.github.starchaser.jmclient.data.net.SessionStore.state.collectAsState()
+    val library by io.github.starchaser.jmclient.data.store.LibraryStore.state.collectAsState()
+    // 有缓存资料时首帧直接展示，刷新期间绝不清空成未登录
+    val profile = session.profile
+    val loading = session.status == io.github.starchaser.jmclient.data.net.SessionState.Status.Refreshing
     var refresh by remember { mutableStateOf(0) }
 
     LaunchedEffect(refresh, refreshKey) {
-        loading = true
-        val remote = runCatching { repo.profile() }.getOrNull()
-        // 远端拿不到（CF 拦截）时用 WebView 登录时存下的名字兜底
-        profile = remote ?: JmSession.savedName(ctx)?.let {
-            UserProfile(name = it, isLoggedIn = true)
+        val hasSession = JmSession.hasSessionCookie(repo.activeMirror) || profile != null
+        if (!hasSession) {
+            // 只有既没有有效会话 Cookie 也没有已保存资料时才显示未登录
+            if (profile == null) {
+                io.github.starchaser.jmclient.data.net.SessionStore.markLoggedOut(ctx)
+            }
+            return@LaunchedEffect
         }
-        loading = false
+        io.github.starchaser.jmclient.data.net.SessionStore.refreshStarted()
+        val remote = runCatching { repo.profile() }.getOrNull()
+        if (remote != null) {
+            io.github.starchaser.jmclient.data.net.SessionStore.saveProfile(ctx, remote)
+        } else {
+            io.github.starchaser.jmclient.data.net.SessionStore.refreshFailed("资料暂未刷新")
+        }
     }
 
-    val favCount = remember(refresh) { store.favorites().size }
-    val hisCount = remember(refresh) { store.history().size }
+    val favCount = library.favorites.size
+    val hisCount = library.history.size
 
     Scaffold(
         topBar = {
@@ -147,7 +158,7 @@ fun AccountScreen(
                             .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center,
                     ) {
-                        val av = profile?.avatar ?: JmSession.savedAvatar(ctx)
+                        val av = profile?.avatar
                         if (!av.isNullOrBlank()) {
                             JmCover(
                                 url = av,
@@ -187,7 +198,7 @@ fun AccountScreen(
                 OutlinedButton(
                     onClick = {
                         JmSession.logout(ctx)
-                        profile = null
+                        io.github.starchaser.jmclient.data.net.SessionStore.markLoggedOut(ctx)
                         onLogout()
                     },
                     shape = RoundedCornerShape(12.dp),
@@ -221,7 +232,7 @@ fun AccountScreen(
             // 入口
             EntryRow(Icons.Default.Bookmark, "我的收藏", "$favCount 部", onOpenFavorites)
             EntryRow(Icons.Default.History, "浏览历史", "$hisCount 条", onOpenHistory)
-            EntryRow(Icons.Default.Download, "下载管理", "${store.downloads().size} 项", onOpenDownloads)
+            EntryRow(Icons.Default.Download, "下载管理", "${library.downloads.size} 项", onOpenDownloads)
             EntryRow(Icons.Default.CalendarMonth, "签到与任务", "", onOpenCheckIn)
             EntryRow(Icons.Default.Leaderboard, "排行榜", "", onOpenRanking)
             EntryRow(Icons.Default.Forum, "论坛", "", onOpenForum)

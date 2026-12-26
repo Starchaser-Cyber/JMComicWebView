@@ -17,16 +17,29 @@ class LocalStore(context: Context) {
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
-    // ---------- 收藏 ----------
-    fun favorites(): List<Album> {
-        val list = readAlbums(KEY_FAV)
-        if (!customFoldersLoggedIn() && list.any { it.syncState == SyncState.PENDING_REMOVE }) {
-            val cleaned = list.filterNot { it.syncState == SyncState.PENDING_REMOVE }
-            writeAlbums(KEY_FAV, cleaned)
-            return cleaned
-        }
-        return list
+    init {
+        io.github.starchaser.jmclient.data.net.SessionStore.initialize(context)
+        LibraryStore.initialize(this)
     }
+
+    // ---------- 收藏 ----------
+    fun favorites(): List<Album> = readAlbums(KEY_FAV).map(::sanitizeLegacyRecord)
+
+    private fun sanitizeLegacyRecord(a: Album): Album {
+        val cleanedCover = a.cover?.let { c ->
+            var out = c
+                .replace("https://18comic.vipmedia/", "https://cdn-msp.18comic.vip/media/")
+                .replace("https://18comic.vip/media/", "https://cdn-msp.18comic.vip/media/")
+                .replace("http://18comic.vip/media/", "https://cdn-msp.18comic.vip/media/")
+            out = out.replace(Regex("""[?&](?:v|u)=$"""), "")
+            if (out.endsWith("?")) out = out.dropLast(1)
+            out
+        }
+        val once = org.jsoup.parser.Parser.unescapeEntities(a.title, true)
+        val cleanedTitle = org.jsoup.parser.Parser.unescapeEntities(once, true)
+        return if (cleanedCover != a.cover || cleanedTitle != a.title) a.copy(cover = cleanedCover, title = cleanedTitle) else a
+    }
+
 
     fun isFavorite(id: String): Boolean = favorites().any { it.id == id }
 
@@ -108,15 +121,54 @@ class LocalStore(context: Context) {
 
     // ---------- 历史 ----------
     fun history(): List<Album> = readAlbums(KEY_HIS)
+        .filterNot { it.title.trim().startsWith("?") } // 过滤曾误入库的排序链接
+        .map(::sanitizeLegacyRecord)
 
     fun recordHistory(album: Album) {
+        upsertHistory(album, moveToFront = true)
+    }
+
+    fun upsertHistory(album: Album, moveToFront: Boolean = false) {
+        val existing = history().firstOrNull { it.id == album.id }
+        val merged = if (existing == null) album else album.copy(
+            title = if (isPlaceholderTitle(album.title)) existing.title else album.title,
+            author = album.author ?: existing.author,
+            cover = if (!album.cover.isNullOrBlank()) album.cover else existing.cover,
+            tags = album.tags.ifEmpty { existing.tags },
+            tagItems = album.tagItems.ifEmpty { existing.tagItems },
+            description = album.description ?: existing.description,
+            chapterCount = if (album.chapterCount > 0) album.chapterCount else existing.chapterCount,
+            updateText = album.updateText ?: existing.updateText,
+            category = album.category ?: existing.category,
+            categoryColor = album.categoryColor ?: existing.categoryColor,
+        )
+        if (existing == merged && !moveToFront) return
         val list = history().filterNot { it.id == album.id }.toMutableList()
-        list.add(0, album)
+        if (moveToFront || existing == null) list.add(0, merged) else {
+            val originalIndex = history().indexOfFirst { it.id == album.id }.coerceAtLeast(0)
+            list.add(originalIndex.coerceAtMost(list.size), merged)
+        }
         if (list.size > 200) list.subList(200, list.size).clear()
         writeAlbums(KEY_HIS, list)
     }
 
-    fun clearHistory() = sp.edit().remove(KEY_HIS).apply()
+    fun isPlaceholderTitle(title: String): Boolean {
+        val t = title.trim()
+        return t.isBlank() || t.startsWith("?") || t == "未命名" || t == "暂无标题" ||
+            t.startsWith("敘述：") || t.startsWith("叙述：") ||
+            t.matches(Regex("""^\d{2,8}$""")) || t.matches(Regex("""^JM\d+$""", RegexOption.IGNORE_CASE))
+    }
+
+    /** 用云端/本地合并结果覆盖历史顺序，不改动其它键 */
+    fun replaceHistoryPreservingOrder(list: List<Album>) {
+        val dedup = list.distinctBy { it.id }.take(200)
+        writeAlbums(KEY_HIS, dedup)
+    }
+
+    fun clearHistory() {
+        sp.edit().remove(KEY_HIS).apply()
+        LibraryStore.publish()
+    }
 
     // ---------- 阅读进度 ----------
     /**
@@ -180,6 +232,10 @@ class LocalStore(context: Context) {
             sp.edit().putString(KEY_SEARCH, json.encodeToString(list)).apply()
         }
     }
+
+    var lastAnnouncementKey: String
+        get() = sp.getString(KEY_LAST_ANNOUNCEMENT, "") ?: ""
+        set(v) = sp.edit().putString(KEY_LAST_ANNOUNCEMENT, v).apply()
 
     // ---------- 设置 ----------
     var themeMode: Int
@@ -306,7 +362,10 @@ class LocalStore(context: Context) {
     }
 
     private fun writeDownloads(list: List<io.github.starchaser.jmclient.data.model.DownloadTask>) {
-        sp.edit().putString(KEY_DOWNLOAD, json.encodeToString(list)).apply()
+        val encoded = json.encodeToString(list)
+        if (sp.getString(KEY_DOWNLOAD, null) == encoded) return
+        sp.edit().putString(KEY_DOWNLOAD, encoded).apply()
+        LibraryStore.publish()
     }
 
     // ---------- 评论草稿 ----------
@@ -401,7 +460,10 @@ class LocalStore(context: Context) {
     }
 
     private fun writeAlbums(key: String, list: List<Album>) {
-        sp.edit().putString(key, json.encodeToString(list)).apply()
+        val encoded = json.encodeToString(list)
+        if (sp.getString(key, null) == encoded) return
+        sp.edit().putString(key, encoded).apply()
+        LibraryStore.publish()
     }
 
     companion object {
@@ -431,5 +493,6 @@ class LocalStore(context: Context) {
         private const val KEY_DISMISSED_VER = "dismissed_version"
         private const val KEY_NOTIFICATIONS = "notifications"
         private const val KEY_CUSTOM_FOLDERS = "custom_folders"
+        private const val KEY_LAST_ANNOUNCEMENT = "last_announcement_key"
     }
 }

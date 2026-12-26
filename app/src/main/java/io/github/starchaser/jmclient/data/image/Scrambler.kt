@@ -227,7 +227,11 @@ object JmImage {
         var lastCode = -1
         // 站点给封面 URL 带 ?u=<时间戳> 签名，过期后 CDN 返回 200 空 body。
         // 前两次按原 URL 试，第三次去掉签名参数再试一次。
-        val candidates = listOf(url, url, url.substringBefore('?'))
+        val noEmptyParams = url
+            .replace(Regex("""[?&](?:v|u)=$"""), "")
+            .replace(Regex("""[?&](?:v|u)=(&)"""), "$1")
+            .let { if (it.endsWith("?")) it.dropLast(1) else it }
+        val candidates = listOf(noEmptyParams, noEmptyParams, url.substringBefore('?'))
         for (attempt in 0 until 3) {
             val target = candidates[attempt]
             val got = runCatching {
@@ -444,6 +448,8 @@ fun JmAsyncImage(
     placeholderAspect: Float = 0.55f,
     /** 解码最大宽度，对应设置页「图片清晰度」 */
     maxWidth: Int = 1080,
+    /** 图片加载失败回调，供书架触发详情元数据补全 */
+    onError: (() -> Unit)? = null,
 ) {
     var bitmap by remember(url) { mutableStateOf<android.graphics.Bitmap?>(null) }
     var failed by remember(url) { mutableStateOf(false) }
@@ -471,6 +477,9 @@ fun JmAsyncImage(
         }
         // 下面两个分支是「图还没到」的占位；占位高度用调用方给的比例。
         failed -> {
+            if (onError != null) {
+                androidx.compose.runtime.LaunchedEffect(url) { onError() }
+            }
             val m = if (autoHeight) modifier.aspectRatio(placeholderAspect) else modifier
             androidx.compose.foundation.layout.Box(m) {
                 androidx.compose.material3.Text(

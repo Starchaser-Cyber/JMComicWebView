@@ -57,8 +57,12 @@ fun JmCover(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
+    onError: (() -> Unit)? = null,
 ) {
     if (url.isNullOrBlank()) {
+        if (onError != null) {
+            androidx.compose.runtime.LaunchedEffect(Unit) { onError() }
+        }
         Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest))
         return
     }
@@ -69,6 +73,7 @@ fun JmCover(
         contentScale = contentScale,
         contentDescription = contentDescription,
         modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest),
+        onError = onError,
     )
 }
 
@@ -83,6 +88,7 @@ fun AlbumCard(
     album: Album,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
+    onCoverFailed: (() -> Unit)? = null,
 ) {
     Surface(
         onClick = onClick,
@@ -98,6 +104,7 @@ fun AlbumCard(
                 modifier = Modifier.fillMaxWidth(),
                 category = album.category,
                 categoryColor = album.categoryColor,
+                onError = onCoverFailed,
             )
             Spacer(Modifier.height(8.dp))
             Text(
@@ -131,6 +138,7 @@ fun AlbumCardSmall(
     album: Album,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
+    onCoverFailed: (() -> Unit)? = null,
 ) {
     Surface(
         onClick = onClick,
@@ -146,6 +154,7 @@ fun AlbumCardSmall(
                 corner = 6.dp,
                 category = album.category,
                 categoryColor = album.categoryColor,
+                onError = onCoverFailed,
             )
             Spacer(Modifier.height(6.dp))
             Text(
@@ -173,6 +182,7 @@ private fun CoverFrame(
     corner: androidx.compose.ui.unit.Dp = 6.dp,
     category: String? = null,
     categoryColor: String? = null,
+    onError: (() -> Unit)? = null,
 ) {
     Box(
         modifier
@@ -186,6 +196,7 @@ private fun CoverFrame(
                 contentDescription = description,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
+                onError = onError,
             )
         } else {
             // 无封面时用暖灰渐变，不用强调色，避免空白格看起来像选中态

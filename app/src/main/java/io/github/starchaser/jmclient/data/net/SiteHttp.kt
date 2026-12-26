@@ -76,10 +76,25 @@ class SiteHttp {
         val candidates = if (onlyHost != null) listOf(onlyHost)
                          else listOf(activeMirror) + mirrors.filter { it != activeMirror }
 
-        for (base in candidates) {
-            val url = base.trimEnd('/') + path
+        // path 允许是相对路径或完整 https URL；完整 URL 不拼接，只对非 onlyHost 走镜像候选
+        val isAbsolute = path.startsWith("http://") || path.startsWith("https://")
+        val effectiveCandidates = if (isAbsolute && onlyHost == null) listOf(activeMirror) else candidates
+        for (base in effectiveCandidates) {
+            val url = if (isAbsolute) path else base.trimEnd('/') + path
             try {
-                JmHttp.client().newCall(buildGet(url, base)).execute().use { resp ->
+                var resp: okhttp3.Response? = null
+                var attemptErr: Throwable? = null
+                for (attempt in 1..3) {
+                    try {
+                        resp = JmHttp.client().newCall(buildGet(url, base)).execute()
+                        break
+                    } catch (io: IOException) {
+                        attemptErr = io
+                        if (attempt < 3) kotlinx.coroutines.delay(600L * attempt)
+                    }
+                }
+                if (resp == null) throw (attemptErr ?: IOException("no response"))
+                resp.use { resp ->
                     if (resp.code == 403) throw CloudflareSignal()
                     if (!resp.isSuccessful) throw HttpSignal(resp.code)
                     val body = resp.body?.string().orEmpty()
@@ -95,7 +110,7 @@ class SiteHttp {
                 throw e
             } catch (e: Throwable) {
                 lastError = e
-                if (e is CloudflareSignal && base == candidates.last()) throw e
+                if (e is CloudflareSignal && (isAbsolute || base == effectiveCandidates.last())) throw e
                 continue
             }
         }

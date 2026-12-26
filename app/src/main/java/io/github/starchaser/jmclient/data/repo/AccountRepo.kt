@@ -39,6 +39,7 @@ class AccountRepo(private val http: SiteHttp) {
                 .add("username", username)
                 .add("password", password)
                 .add("id_remember", "on")
+                .add("submit_login", "1")
                 .build()
             val req = Request.Builder()
                 .url(base.trimEnd('/') + Endpoints.LOGIN)
@@ -46,6 +47,7 @@ class AccountRepo(private val http: SiteHttp) {
                 .header("Referer", base + Endpoints.LOGIN)
                 .header("Origin", base)
                 .header("Content-Type", "application/x-www-form-urlencoded")
+                .header("X-Requested-With", "XMLHttpRequest")
                 .post(form)
                 .build()
             JmHttp.client().newCall(req).execute().use { resp ->
@@ -56,7 +58,12 @@ class AccountRepo(private val http: SiteHttp) {
                 if (resp.code >= 500) throw RepoException(AppError.Http(resp.code))
                 if (!resp.isSuccessful && !resp.isRedirect) return@withContext false
                 val html = resp.body?.string().orEmpty()
-                // 登录页特征：密码输入框 + 登录表单
+                // 站点 AJAX 登录返回 JSON：status=1 表示成功，status=2/3/4 才是账号密码错误
+                val trimmed = html.trim()
+                if (trimmed.startsWith("{")) {
+                    val obj = runCatching { org.json.JSONObject(trimmed) }.getOrNull()
+                    if (obj != null) return@withContext obj.optInt("status", 0) == 1
+                }
                 val looksLikeLoginPage = html.contains("login_password") ||
                     html.contains("name=\"password\"")
                 !looksLikeLoginPage
@@ -67,28 +74,86 @@ class AccountRepo(private val http: SiteHttp) {
         // 二次确认：真的能拿到用户信息才算成功
         val profile = profile()
         if (profile == null) return@guard false
-        JmSession.saveProfile(JmHttp.appContext!!, profile.name, profile.avatar)
+        io.github.starchaser.jmclient.data.net.SessionStore.saveProfile(JmHttp.appContext!!, profile)
         true
     }
 
     // ---------- 资料 ----------
 
     suspend fun profile(): UserProfile? = guard {
-        val doc = http.fetchDoc(Endpoints.HOME)
-        val (loggedIn, name) = JmParser.parseUserProfile(doc)
-        if (!loggedIn || name == null) null
-        else UserProfile(name = name, avatar = JmParser.parseUserAvatar(doc))
+        // 首页导航与个人主页两级解析；个人主页通常才有完整头像
+        val home = http.fetchDoc(Endpoints.HOME)
+        val (homeLoggedIn, homeName) = JmParser.parseUserProfile(home)
+        val userUrl = JmParser.parseUserPageUrl(home)
+        val detail = if (!userUrl.isNullOrBlank()) {
+            runCatching { http.fetchDoc(userUrl) }.getOrNull()
+        } else null
+        val (detailLoggedIn, detailName) = detail?.let(JmParser::parseUserProfile) ?: (false to null)
+        // 若个人主页抓不到昵称，用个人中心 URL 中的账号 ID
+        val fallbackUidName = userUrl?.let { Regex("""/user/([^/?#]+)""").find(it)?.groupValues?.get(1) }
+            ?.takeIf { it.isNotBlank() }
+        val name = detailName ?: homeName ?: fallbackUidName
+        if ((!homeLoggedIn && !detailLoggedIn) || name == null) return@guard null
+        io.github.starchaser.jmclient.data.net.JmSession.consolidateSessionCookies(
+            home.location(), io.github.starchaser.jmclient.data.net.JmHttp.activeMirror,
+        )
+        UserProfile(
+            name = name,
+            avatar = detail?.let(JmParser::parseUserAvatar) ?: JmParser.parseUserAvatar(home),
+            uid = detail?.let(JmParser::parseUserUid) ?: JmParser.parseUserUid(home),
+        )
     }
 
     suspend fun favorites(
         folderId: String = "0",
         page: Int = 1,
     ): Pair<List<Album>, List<FavoriteFolder>> = guard {
-        JmParser.parseFavorites(http.fetchDoc(Endpoints.favorites(folderId, page)))
+        val user = io.github.starchaser.jmclient.data.net.SessionStore.state.value.profile?.uid
+            ?: io.github.starchaser.jmclient.data.net.SessionStore.state.value.profile?.name
+        val path = Endpoints.favorites(folderId, page, user)
+        val doc = http.fetchDoc(path)
+        requireAuthenticatedAccountPage(doc, "收藏")
+        JmParser.parseFavorites(doc)
     }
 
     suspend fun history(page: Int = 1): List<Album> = guard {
-        JmParser.parseAlbumList(http.fetchDoc(Endpoints.history(page)))
+        val user = io.github.starchaser.jmclient.data.net.SessionStore.state.value.profile?.uid
+            ?: io.github.starchaser.jmclient.data.net.SessionStore.state.value.profile?.name
+        val doc = http.fetchDoc(Endpoints.history(page, user))
+        requireAuthenticatedAccountPage(doc, "历史")
+        JmParser.parseAlbumList(doc)
+    }
+
+    /** 云端历史最多 5 页/200 条；重复页立即停止，避免死循环。 */
+    suspend fun allHistory(maxPages: Int = 5): List<Album> = guard {
+        val out = LinkedHashMap<String, Album>()
+        for (page in 1..maxPages.coerceAtMost(5)) {
+            val items = history(page)
+            if (items.isEmpty()) break
+            var fresh = 0
+            for (album in items) if (out.put(album.id, album) == null) fresh++
+            if (fresh == 0 || out.size >= 200) break
+        }
+        out.values.take(200)
+    }
+
+    private fun requireAuthenticatedAccountPage(doc: org.jsoup.nodes.Document, where: String) {
+        val html = doc.html()
+        // 注意：站点已登录页面的隐藏登录弹窗里仍含「會員登錄/註冊」和 login_password，
+        // 所以用「有没有登出链接」作为登录凭证，而不是页面上有没有登录表单文本。
+        val hasLogout = doc.selectFirst("a[href*=/logout], a[href*=signout]") != null ||
+            html.contains(">登出<") || html.contains(">退出<")
+        if (!hasLogout || JmParser.isCloudflareChallenge(doc)) {
+            throw RepoException(AppError.NotLoggedIn)
+        }
+        val location = doc.location()
+        // 收藏必须是 /favorite/albums，历史必须是 /favorite/watchlist；绝不能把重定向后的个人主页当列表页
+        if (where == "收藏" && !location.contains("/favorite/albums")) {
+            throw RepoException(AppError.Parse("收藏页面"))
+        }
+        if (where == "历史" && !location.contains("watchlist")) {
+            throw RepoException(AppError.Parse("历史页面"))
+        }
     }
 
     // ---------- 收藏 ----------
@@ -231,4 +296,5 @@ class AccountRepo(private val http: SiteHttp) {
         }
         return okMarkers.any { body.contains(it, ignoreCase = true) }
     }
+
 }

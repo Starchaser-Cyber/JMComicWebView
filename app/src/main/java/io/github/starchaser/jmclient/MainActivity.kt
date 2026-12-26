@@ -109,6 +109,8 @@ private fun AppRoot(
     val syncEngine = remember {
         io.github.starchaser.jmclient.data.sync.SyncEngine(repo.account, store)
     }
+    val profileRepository = remember { io.github.starchaser.jmclient.data.session.ProfileRepository(repo) }
+    val syncCoordinator = remember { io.github.starchaser.jmclient.data.sync.SyncCoordinator(syncEngine) }
     // 同步结果提示
     val appCtx = androidx.compose.ui.platform.LocalContext.current
     var syncToast by remember { mutableStateOf<String?>(null) }
@@ -125,7 +127,8 @@ private fun AppRoot(
     /** 登录成功后调用：跑一次完整同步 */
     val runSyncAfterLogin: () -> Unit = {
         syncScope.launch {
-            val r = syncEngine.syncAll()
+            profileRepository.refresh(force = true)
+            val r = syncCoordinator.sync(force = true)
             syncToast = r.message
             accountRefresh++
         }
@@ -266,9 +269,8 @@ private fun AppRoot(
                 onLoginSuccess = {
                     accountRefresh++
                     if (r.isLogin) {
-                        // 登录流程：退掉 WebView 和 Login 两层，回到账号页
-                        nav.pop()
-                        nav.pop()
+                        // 只退出登录相关的两层，绝不误弹其它页面
+                        nav.popLoginFlow()
                         // 登录成功后自动同步：推本地待同步项 + 拉云端收藏
                         runSyncAfterLogin()
                     }
@@ -306,7 +308,7 @@ private fun AppRoot(
                 onBack = { nav.pop() },
                 onSuccess = {
                     accountRefresh++
-                    nav.pop()
+                    nav.popLoginFlow()
                     // 账密登录成功同样跑一次同步
                     runSyncAfterLogin()
                 },
@@ -372,6 +374,7 @@ private fun AppRoot(
                     onBack = { nav.pop() },
                     onOpenAlbum = { a -> nav.push(Route.Detail(a.id, a.title)) },
                     syncEngine = syncEngine,
+                    syncCoordinator = syncCoordinator,
                 )
             }
 
@@ -380,6 +383,7 @@ private fun AppRoot(
                 val unread = remember(notifRefresh) { notificationCenter.unreadCount() }
                 MainScaffold(
                     nav, repo, store, loginUrl, accountRefresh,
+                    syncCoordinator = syncCoordinator,
                     unreadCount = unread,
                 )
             }
@@ -435,9 +439,10 @@ private fun MainScaffold(
     store: LocalStore,
     loginUrl: String,
     accountRefresh: Int,
+    syncCoordinator: io.github.starchaser.jmclient.data.sync.SyncCoordinator,
     unreadCount: Int = 0,
 ) {
-    // 书架页也要用同步引擎。SyncEngine 无状态，这里各建一个实例互不影响。
+    // 收藏同步与登录回调共享同一个协调器，避免重复任务
     val syncEngine = remember {
         io.github.starchaser.jmclient.data.sync.SyncEngine(repo.account, store)
     }
@@ -514,6 +519,7 @@ private fun MainScaffold(
                     onBack = null,
                     onOpenAlbum = { a -> nav.push(Route.Detail(a.id, a.title)) },
                     syncEngine = syncEngine,
+                    syncCoordinator = syncCoordinator,
                 )
 
                 MainTab.Me -> AccountScreen(

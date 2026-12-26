@@ -88,6 +88,8 @@ class JmRepository {
     suspend fun login(username: String, password: String): Boolean =
         account.login(username, password)
 
+    suspend fun allHistory(maxPages: Int = 5): List<Album> = account.allHistory(maxPages)
+
     suspend fun profile(): UserProfile? = account.profile()
 
     suspend fun favorites(

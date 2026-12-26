@@ -322,4 +322,52 @@ class JmParserTest {
         )
     }
 
+    @Test
+    fun `搜索作者标签角色统一走 main_tag 参数`() {
+        val author = io.github.starchaser.jmclient.data.net.Endpoints.searchPhotos("MAD", 2)
+        val tag = io.github.starchaser.jmclient.data.net.Endpoints.searchPhotos("标签", 3)
+        val actor = io.github.starchaser.jmclient.data.net.Endpoints.searchPhotos("角色", 4)
+        assertTrue(author.startsWith("/search/photos?") && author.contains("main_tag=2"))
+        assertTrue(tag.startsWith("/search/photos?") && tag.contains("main_tag=3"))
+        assertTrue(actor.startsWith("/search/photos?") && actor.contains("main_tag=4"))
+    }
+
+    @Test
+    fun `用户资料不会把登录占位词当成用户名`() {
+        val doc = Jsoup.parse("""<html><body><a class="user-text">已登录用户</a><a class="user-text">會員登錄/註冊</a></body></html>""", "https://18comic.vip/")
+        val (loggedIn, name) = JmParser.parseUserProfile(doc)
+        assertTrue(!loggedIn)
+        assertTrue(name == null)
+    }
+
+    @Test
+    fun `用户资料能提取真实昵称和头像`() {
+        val doc = Jsoup.parse("""
+            <html><body>
+              <a class="user-name" href="/user/12345/">@真实昵称</a>
+              <img class="user-avatar" data-src="https://cdn.example.com/avatar/12345.jpg" />
+            </body></html>
+        """.trimIndent(), "https://18comic.vip/")
+        val (loggedIn, name) = JmParser.parseUserProfile(doc)
+        assertEquals(true, loggedIn)
+        assertEquals("真实昵称", name)
+        assertEquals("https://cdn.example.com/avatar/12345.jpg", JmParser.parseUserAvatar(doc))
+    }
+
+    @Test
+    fun `用户个人链接提取昵称且头像使用 header-personal-avatar`() {
+        val doc = Jsoup.parse("""
+            <html><body>
+              <a href="/user/huangsongping/notice">個人資料</a>
+              <a href="/logout">登出</a>
+              <img class="header-personal-avatar" src="https://18comic.vip/media/users/nopic-Male.gif" />
+            </body></html>
+        """.trimIndent(), "https://18comic.vip/")
+        val (loggedIn, name) = JmParser.parseUserProfile(doc)
+        assertEquals(true, loggedIn)
+        assertEquals("huangsongping", name)
+        assertEquals("https://18comic.vip/user/huangsongping", JmParser.parseUserPageUrl(doc))
+        assertEquals("https://18comic.vip/media/users/nopic-Male.gif", JmParser.parseUserAvatar(doc))
+    }
+
 }

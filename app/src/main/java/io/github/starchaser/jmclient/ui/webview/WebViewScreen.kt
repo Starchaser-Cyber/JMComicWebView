@@ -86,6 +86,19 @@ fun WebViewScreen(
     var loading by remember { mutableStateOf(true) }
     var webView by remember { mutableStateOf<WebView?>(null) }
     var loggedIn by remember { mutableStateOf(false) }
+    val loginTriggered = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+
+    fun fireLoginSuccessOnce(pageUrl: String?) {
+        if (loginTriggered.compareAndSet(false, true)) {
+            loggedIn = true
+            CookieManager.getInstance().flush()
+            io.github.starchaser.jmclient.data.net.JmSession.consolidateSessionCookies(
+                pageUrl ?: webView?.url ?: url,
+                io.github.starchaser.jmclient.data.net.JmHttp.activeMirror,
+            )
+            onLoginSuccess?.invoke()
+        }
+    }
     var stuck by remember { mutableStateOf(false) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
 
@@ -109,7 +122,10 @@ fun WebViewScreen(
 
     fun checkLogin(view: WebView?, onDone: ((loggedIn: Boolean) -> Unit)? = null) {
         val v = view ?: run { onDone?.invoke(false); return }
+        if (loginTriggered.get()) { onDone?.invoke(true); return }
         val hosts = buildList {
+            runCatching { android.net.Uri.parse(v.url ?: url).host?.lowercase() }.getOrNull()
+                ?.takeIf { it.isNotBlank() }?.let { add(it) }
             runCatching { android.net.Uri.parse(url).host?.lowercase() }.getOrNull()
                 ?.takeIf { it.isNotBlank() }?.let { add(it) }
             addAll(ALLOWED_HOSTS)
@@ -117,63 +133,89 @@ fun WebViewScreen(
         val cookie = hosts
             .mapNotNull { CookieManager.getInstance().getCookie("https://$it") }
             .joinToString(";")
-        val hasSession = cookie.contains("AVS=") || cookie.contains("ipb_member_id")
+        val hasSession = io.github.starchaser.jmclient.data.net.JmSession.hasSessionCookieString(cookie)
 
         v.evaluateJavascript(
             """
             (function(){
               var html = document.documentElement.outerHTML;
               var title = document.title || '';
-              if (title.indexOf('Just a moment') >= 0) return 'CF';
-              if (html.indexOf('cf-challenge') >= 0) return 'CF';
-              if (html.indexOf('Performing security verification') >= 0) return 'CF';
-              if (html.indexOf('challenge-platform') >= 0) return 'CF';
-              if (html.indexOf('會員登錄/註冊') >= 0) return 'NO';
-              if (html.indexOf('login_password') >= 0) return 'NO';
+              if (title.indexOf('Just a moment') >= 0 || html.indexOf('cf-challenge') >= 0 ||
+                  html.indexOf('challenge-platform') >= 0 || html.indexOf('Sorry, you have been blocked') >= 0) return 'CF';
+              // 只看「可见」的密码输入框；隐藏弹窗或登录成功但留在 /login 页面时不误判
+              var visPwd = Array.prototype.filter.call(
+                  document.querySelectorAll('input[type="password"]'),
+                  function(el){ return el.offsetParent !== null; }
+              ).length;
+              // 登录表单页未登录时导航栏有「會員登錄/註冊」；登录成功后会出现「退出」链接
+              var hasLogout = document.querySelectorAll('a[href*="logout"], a[href*="signout"]').length > 0 ||
+                              html.indexOf('>退出<') >= 0 || html.indexOf('>退出登录<') >= 0 || html.indexOf('>登出<') >= 0;
+              if (visPwd > 0 || (!hasLogout && html.indexOf('會員登錄/註冊') >= 0)) return 'NO';
               return 'MAYBE';
             })()
             """.trimIndent(),
         ) { result ->
             val state = result?.trim('"') ?: ""
-            if (state == "MAYBE" && hasSession && !loggedIn) {
-                CookieManager.getInstance().flush()
-                loggedIn = true
-                v.evaluateJavascript(
-                    """
-                    (function(){
-                      var a = document.querySelector('.user-name')
-                           || document.querySelector('.user-text')
-                           || document.querySelector('a[href*="/user/"]:not([href*="/favorite/"])')
-                           || document.querySelector('#user-menu a')
-                           || document.querySelector('.navbar a[href*="/user/"]');
-                      if (!a) return '';
-                      var t = (a.textContent || '').trim().replace(/^@/, '');
-                      return (t && t.length < 30) ? t : '';
-                    })()
-                    """.trimIndent(),
-                ) { name ->
-                    val n = name?.trim('"')?.takeIf { it.isNotBlank() && it != "null" }
-                        ?: "已登录用户"
-                    io.github.starchaser.jmclient.data.net.JmSession.saveProfile(ctx, n, null)
-                    onLoginSuccess?.invoke()
-                    onDone?.invoke(true)
+            val isLoggedIn = state == "MAYBE" && hasSession
+            onDone?.invoke(isLoggedIn)
+            if (!isLoggedIn || loginTriggered.get()) return@evaluateJavascript
+
+            CookieManager.getInstance().flush()
+            v.evaluateJavascript(
+                """
+                (function(){
+                  var userLink = Array.from(document.querySelectorAll('a[href*="/user/"]')).find(function(x){
+                      var h = x.getAttribute('href') || '';
+                      return /^\/user\/[^/?#]+\/(notice|info|profile)$/.test(h) || /^\/user\/[^/?#]+$/.test(h);
+                  });
+                  var a = document.querySelector('.user-name');
+                  var t = '';
+                  var pageUrl = '';
+                  if (a) {
+                      t = (a.textContent || '').trim().replace(/^@/, '');
+                      pageUrl = a.href || '';
+                  } else if (userLink) {
+                      var h = (userLink.getAttribute('href') || '').replace(/\/$/, '');
+                      var seg = h.split('/').pop() || '';
+                      var txt = (userLink.textContent || '').trim();
+                      var bad = ['我的','個人資料','个人资料','通知','登錄','登出'];
+                      t = (txt && bad.indexOf(txt) < 0) ? txt : seg;
+                      pageUrl = userLink.href || '';
+                  }
+                  var img = document.querySelector('img.header-personal-avatar') || (userLink ? userLink.querySelector('img') : null);
+                  var av = img ? (img.getAttribute('data-src') || img.getAttribute('data-original') || img.src || '') : '';
+                  return btoa(unescape(encodeURIComponent(JSON.stringify({name:t, avatar:av, url:pageUrl || ''}))));
+                })()
+                """.trimIndent(),
+            ) { raw ->
+                val encoded = raw?.trim()?.trim('"').orEmpty()
+                val jsonText = runCatching {
+                    String(android.util.Base64.decode(encoded, android.util.Base64.DEFAULT), Charsets.UTF_8)
+                }.getOrDefault("")
+                val obj = runCatching { org.json.JSONObject(jsonText) }.getOrNull()
+                val n = obj?.optString("name")?.trim().orEmpty()
+                val avatar = obj?.optString("avatar")?.trim().orEmpty().ifBlank { null }
+                val uid = obj?.optString("url")?.let {
+                    Regex("""/user/([^/?#]+)""").find(it)?.groupValues?.get(1)
                 }
-            } else {
-                onDone?.invoke(state == "MAYBE" && hasSession)
+                val nameToUse = n.ifBlank { uid.orEmpty() }
+                val host = runCatching { android.net.Uri.parse(v.url).host }.getOrNull()
+                io.github.starchaser.jmclient.data.net.SessionStore.markSessionCandidate(ctx, host)
+                if (nameToUse.isNotBlank() && nameToUse !in listOf("我的", "登录", "會員登錄", "已登录用户", "個人資料")) {
+                    io.github.starchaser.jmclient.data.net.SessionStore.saveProfile(
+                        ctx, io.github.starchaser.jmclient.data.model.UserProfile(nameToUse, avatar, uid = uid),
+                    )
+                }
+                fireLoginSuccessOnce(v.url)
             }
         }
     }
 
     // 定时轮询登录态（AJAX 登录不跳页时靠它发现成功）
     LaunchedEffect(url) {
-        while (!loggedIn) {
+        while (!loginTriggered.get()) {
             delay(1500L)
-            checkLogin(webView) { ok ->
-                if (ok) {
-                    CookieManager.getInstance().flush()
-                    onLoginSuccess?.invoke()
-                }
-            }
+            checkLogin(webView) { }
         }
     }
 
@@ -239,7 +281,7 @@ fun WebViewScreen(
                         override fun onPageFinished(view: WebView?, url: String?) {
                             loading = false
                             CookieManager.getInstance().flush()
-                            checkLogin(view)
+                            checkLogin(view) { }
                         }
 
                         override fun shouldOverrideUrlLoading(

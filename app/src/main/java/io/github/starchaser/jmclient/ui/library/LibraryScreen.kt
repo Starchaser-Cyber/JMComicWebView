@@ -51,6 +51,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.starchaser.jmclient.data.model.Album
 import io.github.starchaser.jmclient.data.store.LocalStore
+import io.github.starchaser.jmclient.data.store.LibraryStore
+import androidx.compose.runtime.collectAsState
 import io.github.starchaser.jmclient.ui.component.AlbumCard
 import io.github.starchaser.jmclient.ui.component.EmptyBox
 
@@ -63,6 +65,7 @@ fun LibraryScreen(
     onBack: (() -> Unit)? = null,
     onOpenAlbum: (Album) -> Unit,
     syncEngine: io.github.starchaser.jmclient.data.sync.SyncEngine,
+    syncCoordinator: io.github.starchaser.jmclient.data.sync.SyncCoordinator? = null,
 ) {
     // 用 key 参与 remember，避免三个路由复用同一组合时 initialTab 被缓存
     var tab by remember(initialTab) { mutableIntStateOf(initialTab) }
@@ -71,20 +74,21 @@ fun LibraryScreen(
     val downloadsState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
     val gridState = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
 
-    // 「待删除」的收藏仍留在存储里等同步，但不该显示给用户
-    val favorites = remember(refresh) { store.visibleFavorites() }
-    var cloudHistory by remember { mutableStateOf<List<io.github.starchaser.jmclient.data.model.Album>>(emptyList()) }
-    val history by remember(refresh, cloudHistory) {
-        androidx.compose.runtime.derivedStateOf {
-            val local = store.history()
-            val merged = (local + cloudHistory).distinctBy { it.id }
-            merged
-        }
+    // 全局统一数据源：登录、同步、详情写历史后这里立即刷新
+    val library by LibraryStore.state.collectAsState()
+    val session by io.github.starchaser.jmclient.data.net.SessionStore.state.collectAsState()
+    val favorites = library.favorites
+    val history = library.history
+    val downloads = library.downloads
+    val pendingSync = remember(library) { store.pendingSyncCount() }
+    val loggedIn = session.loggedIn ||
+        io.github.starchaser.jmclient.data.net.JmSession.hasSessionCookie(repo.activeMirror)
+
+    val hydrator = remember(repo, store) {
+        io.github.starchaser.jmclient.data.library.AlbumMetadataHydrator(repo, store)
     }
-    val downloads = remember(refresh) { store.downloads() }
-    val pendingSync = remember(refresh) { store.pendingSyncCount() }
     var folderFilter by remember { mutableStateOf("0") }
-    var customFolders by remember(refresh) { mutableStateOf(store.customFolders()) }
+    var customFolders by remember(library) { mutableStateOf(store.customFolders()) }
     var showFolderDialog by remember { mutableStateOf(false) }
     var newFolderName by remember { mutableStateOf("") }
     var movingAlbumId by remember { mutableStateOf<String?>(null) }
@@ -94,34 +98,65 @@ fun LibraryScreen(
         else -> emptyList()
     }
 
-    // 同步状态条（仅收藏 tab 显示）
-    LaunchedEffect(refresh) {
-        val ok = runCatching {
-            io.github.starchaser.jmclient.data.net.JmSession.savedName(
-                io.github.starchaser.jmclient.data.net.JmHttp.appContext ?: return@LaunchedEffect
-            )?.isNotBlank() == true
-        }.getOrDefault(false)
-        if (ok) {
-            runCatching { repo.history(1) }.onSuccess { remote ->
-                cloudHistory = remote
-                // 云端历史写回本地，换设备后历史不丢
-                if (remote.isNotEmpty()) {
-                    val localIds = store.history().map { it.id }.toSet()
-                    val fresh = remote.filter { it.id !in localIds }
-                    fresh.reversed().forEach { store.recordHistory(it) }
-                }
-            }
-        }
-    }
-
-    val loggedIn = remember(refresh) {
-        io.github.starchaser.jmclient.data.net.JmSession.savedName(
-            io.github.starchaser.jmclient.data.net.JmHttp.appContext ?: return@remember false
-        )?.isNotBlank() == true
-    }
     var syncing by remember { mutableStateOf(false) }
     var syncMsg by remember { mutableStateOf<String?>(null) }
+    var lastSyncTime by remember { mutableStateOf(0L) }
+    var syncingFavorites by remember { mutableStateOf(false) }
+    var favSyncMsg by remember { mutableStateOf<String?>(null) }
+    var lastFavSyncTime by remember { mutableStateOf(0L) }
     val scope = rememberCoroutineScope()
+
+    // 历史：登录且有会话 Cookie 时拉云端历史并合并，再自动补齐元数据
+    LaunchedEffect(loggedIn, refresh) {
+        if (loggedIn) {
+            syncing = true
+            val remote = runCatching { repo.allHistory(maxPages = 5) }.getOrNull()
+            if (remote != null && remote.isNotEmpty()) {
+                // 云端历史在前（时间更近），本地独有历史按原顺序跟在后面
+                val local = store.history()
+                val remoteIds = remote.map { it.id }.toSet()
+                val ordered = remote + local.filter { it.id !in remoteIds }
+                val localById = local.associateBy { it.id }
+                val mergedForStore = ordered.map { cloud ->
+                    val old = localById[cloud.id]
+                    if (old == null) cloud else {
+                        val cleanTitle = if (!store.isPlaceholderTitle(cloud.title)) cloud.title else old.title
+                        val cleanCover = when {
+                            !cloud.cover.isNullOrBlank() -> cloud.cover
+                            else -> old.cover
+                        }
+                        val cleanAuthor = cloud.author ?: old.author
+                        cloud.copy(title = cleanTitle, cover = cleanCover, author = cleanAuthor)
+                    }
+                }
+                val dedup = mergedForStore.distinctBy { it.id }
+                store.replaceHistoryPreservingOrder(dedup)
+                lastSyncTime = System.currentTimeMillis()
+                syncMsg = null
+                hydrator.enqueue(dedup)
+            }
+            syncing = false
+        }
+        // 本地历史里有未命名/旧封面的条目，即使未登录（已缓存详情）或云端拉失败也补齐
+        hydrator.enqueue(store.history())
+    }
+
+    // 收藏：进入书架且已登录时自动拉云端收藏；有严格安全保护，失败绝不清空本地
+    LaunchedEffect(loggedIn) {
+        if (!loggedIn) return@LaunchedEffect
+        syncingFavorites = true
+        val r = syncCoordinator?.sync(force = false) ?: syncEngine.syncAll()
+        syncingFavorites = false
+        favSyncMsg = r.message
+        if (r.ok) lastFavSyncTime = System.currentTimeMillis()
+        LibraryStore.publish()
+        hydrator.enqueue(store.favorites())
+    }
+
+    // 本地收藏里有占位标题/失效封面的也一并补齐
+    LaunchedEffect(library.favorites.size) {
+        hydrator.enqueue(library.favorites)
+    }
 
     Scaffold(
         topBar = {
@@ -146,10 +181,13 @@ fun LibraryScreen(
                         )
                         // 同步状态
                         val statusText = when {
-                            syncing -> "正在同步…"
                             !loggedIn -> "未登录，收藏仅保存在本机"
+                            syncingFavorites -> "正在同步收藏…"
                             pendingSync > 0 -> "$pendingSync 条待同步"
-                            else -> syncMsg ?: "已同步"
+                            lastFavSyncTime > 0L && (favSyncMsg == null || favSyncMsg!!.startsWith("同步完成")) ->
+                                "已同步 " + java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(lastFavSyncTime))
+                            favSyncMsg != null && favSyncMsg != "已同步" -> favSyncMsg!!
+                            else -> "尚未同步收藏，点右上角同步"
                         }
                         Text(
                             statusText,
@@ -164,13 +202,15 @@ fun LibraryScreen(
                     // 手动同步（仅收藏 tab 且已登录）
                     if (tab == 0 && loggedIn) {
                         IconButton(
-                            enabled = !syncing,
-                            onClick = {
-                                syncing = true
+                            enabled = !syncingFavorites,
+                                                            onClick = {
+                                syncingFavorites = true
                                 scope.launch {
-                                    val r = syncEngine.syncAll()
-                                    syncing = false
-                                    syncMsg = r.message
+                                    val r = syncCoordinator?.sync(force = true) ?: syncEngine.syncAll()
+                                    syncingFavorites = false
+                                    favSyncMsg = r.message
+                                    if (r.ok) lastFavSyncTime = System.currentTimeMillis()
+                                    LibraryStore.publish()
                                     refresh++
                                 }
                             },
@@ -322,7 +362,11 @@ fun LibraryScreen(
                     ) {
                         items(list, key = { it.id }) { a ->
                             Box {
-                                AlbumCard(album = a, onClick = { onOpenAlbum(a) })
+                                AlbumCard(
+                                album = a,
+                                onClick = { onOpenAlbum(a) },
+                                onCoverFailed = { hydrator.onCoverFailed(a) },
+                            )
                                 if (tab == 0) {
                                     androidx.compose.material3.Surface(
                                         shape = RoundedCornerShape(50),

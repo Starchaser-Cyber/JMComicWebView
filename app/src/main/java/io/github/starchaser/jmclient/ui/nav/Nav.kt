@@ -120,6 +120,19 @@ class NavController {
         return true
     }
 
+    /** 登录成功回到账号页：只弹掉顶部的 Web 登录页与原生登录页，不会多弹到其它页面。 */
+    fun popLoginFlow() {
+        var removed = 0
+        while (stack.isNotEmpty() && removed < 2) {
+            val top = stack.last().route
+            val isLoginLayer = (top is Route.Web && top.isLogin) || top is Route.Login
+            if (!isLoginLayer) break
+            val e = stack.removeAt(stack.size - 1)
+            onEntryRemoved?.invoke("entry_${e.id}")
+            removed++
+        }
+    }
+
     fun popToTop() {
         clearStack()
     }

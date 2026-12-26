@@ -46,30 +46,44 @@ object JmParser {
         for (a in candidates) {
             if (result.size >= limit) break
             val href = a.attr("href")
+            // 排除 ?series_sort= 等查询链接和 /albums 列表链接，必须是 /album/{数字}/ 作品链接
+            if (href.startsWith("?") || href.startsWith("#")) continue
+            // 链接路径必须是 /album/{数字}（可带尾斜杠或 slug），排除 /albums 与 /album/{id}?query
+            if (!Regex("""(?:^https?://[^/]+)?/album/\d+(?:[/?#]|$)""").containsMatchIn(href)) continue
             val m = ALBUM_HREF.find(href) ?: continue
             val id = m.groupValues[1]
+            if (id.isBlank()) continue
 
             val img = a.selectFirst("img") ?: a.parent()?.selectFirst("img")
             // 排除导航图标 / 占位图
-            val srcRaw = img?.attr("data-src")?.takeIf { it.isNotBlank() }
-                ?: img?.attr("data-original")?.takeIf { it.isNotBlank() }
-                ?: img?.attr("src")?.takeIf { it.isNotBlank() && !it.contains("blank.jpg") && !it.contains("phicon") && !it.endsWith(".svg") }
+            val srcAttr = when {
+                img == null -> null
+                img.attr("data-src").isNotBlank() && !img.attr("data-src").contains("blank.jpg") -> "data-src"
+                img.attr("data-original").isNotBlank() && !img.attr("data-original").contains("blank.jpg") -> "data-original"
+                else -> "src"
+            }
+            val srcRaw = (srcAttr?.let { img?.attr(it) } ?: "").trim().takeIf {
+                it.isNotBlank() && !it.contains("blank.jpg") && !it.contains("phicon") && !it.endsWith(".svg")
+            }
             if (result.containsKey(id)) continue
-            // 没有可用封面且不是作品链接的，跳过（导航图标类）
             if (srcRaw == null && img != null) continue
 
-            val cover = when {
-                srcRaw == null -> null
-                srcRaw.startsWith("http") -> srcRaw
-                else -> a.absUrl("href").substringBefore("/album/") + srcRaw.trimStart('/')
-            }
+            // 用 Jsoup 标准相对 URL 解析，正确处理 /media/...（之前字符串拼接丢了斜杠变成 18comic.vipmedia）
+            val cover = normalizeCoverUrl(srcRaw, img, srcAttr)
 
             // 标题优先级：img[title] > img[alt] > 同行 .video-title > URL slug > a[title]
             val slug = href.substringAfter("/album/$id", "").trim('/').substringBefore("/")
-            val title = img?.attr("title")?.takeIf { it.isNotBlank() }
-                ?: img?.attr("alt")?.takeIf { it.isNotBlank() }
-                ?: a.parent()?.parent()?.selectFirst(".video-title")?.text()?.takeIf { it.isNotBlank() }
-                ?: a.parent()?.selectFirst(".video-title")?.text()?.takeIf { it.isNotBlank() }
+            if (img == null && a.parent()?.selectFirst("img") == null) continue
+            val cardTitle = (if (a.text().trim().let { it.isNotBlank() && !it.startsWith("?") && it.length >= 4 }) a.text().trim() else null)
+                ?: a.parent()?.parent()?.selectFirst(".video-title")?.text()?.trim()?.takeIf { it.isNotBlank() }
+                ?: a.parent()?.selectFirst(".video-title")?.text()?.trim()?.takeIf { it.isNotBlank() }
+                ?: a.parent()?.parent()?.selectFirst("h3, h4, .title-truncate")?.text()?.trim()?.takeIf { it.isNotBlank() }
+                ?: a.parent()?.selectFirst("h3, h4, .title-truncate")?.text()?.trim()?.takeIf { it.isNotBlank() }
+            val imgTitle = (img?.attr("title")?.trim().takeIf { !it.isNullOrBlank() && !it.startsWith("?") }
+                ?: img?.attr("alt")?.trim().takeIf { !it.isNullOrBlank() })
+            val title = cardTitle
+                ?: imgTitle?.takeIf { it.length >= 4 && !it.startsWith("第") }
+                ?: imgTitle
                 ?: slug.takeIf { it.isNotBlank() }
                     ?.let { java.net.URLDecoder.decode(it, "UTF-8") }
                 ?: a.attr("title").takeIf { it.isNotBlank() }
@@ -88,9 +102,11 @@ object JmParser {
             val badgeColor = badge?.attr("style")
                 ?.let { Regex("background-color\\s*:\\s*(#[0-9a-fA-F]{3,8})").find(it)?.groupValues?.get(1) }
 
+            val cleanTitle = org.jsoup.parser.Parser.unescapeEntities(title, true)
+                .trim()
             result[id] = Album(
                 id = id,
-                title = title.trim(),
+                title = cleanTitle,
                 cover = cover,
                 updateText = meta,
                 category = badgeText,
@@ -468,33 +484,136 @@ object JmParser {
         return s.take(40)
     }
 
-    /** 解析当前是否已登录 + 用户名 */
-    fun parseUserProfile(doc: Document): Pair<Boolean, String?> {
-        // 未登录：页面导航里有「會員登錄/註冊」入口
-        val html = doc.html()
-        if (html.contains("會員登錄/註冊") || html.contains("会员登录/注册")) {
-            return false to null
+    /**
+     * 封面 URL 归一化：站点列表里的 /media/albums/... 必须挂在图片 CDN（cdn-msp.18comic.vip）上，
+     * 直接拼主站 18comic.vip/media/... 会被拒绝连接。
+     */
+    private fun normalizeCoverUrl(srcRaw: String?, img: org.jsoup.nodes.Element?, srcAttr: String?): String? {
+        if (srcRaw.isNullOrBlank()) return null
+        val cleanRaw = srcRaw
+            .replace(Regex("""[?&](?:v|u)=$"""), "")
+            .replace(Regex("""[?&](?:v|u)=(&)"""), "$1")
+        val path = when {
+            cleanRaw.contains("/media/") -> cleanRaw.substring(cleanRaw.indexOf("/media/"))
+            cleanRaw.startsWith("media/") -> "/" + cleanRaw
+            else -> null
         }
-        val userA = doc.selectFirst(".user-name")
-            ?: doc.selectFirst("a[href*=/user/].user-text")
-        val raw = userA?.text()?.trim()
-        val bad = setOf("我的", "登录", "註冊", "注册", "", "會員登錄")
-        if (raw == null || raw in bad || raw.length > 30) return false to null
-        return true to raw
+        if (path != null) {
+            val cleanPath = path.replace("?", "?").let { p ->
+                if (p.endsWith("?")) p.dropLast(1) else p
+            }
+            return "https://cdn-msp.18comic.vip$cleanPath"
+        }
+        if (srcRaw.startsWith("http")) return srcRaw
+        return runCatching { img?.absUrl(srcAttr ?: "src").orEmpty() }.getOrDefault("").ifBlank { null }
     }
 
-    /** 用户头像 */
-    fun parseUserAvatar(doc: Document): String? =
-        doc.selectFirst("a[href*=/user/] img")?.absUrl("src")?.takeIf { it.isNotBlank() }
-            ?: doc.selectFirst(".user-avatar img")?.absUrl("src")?.takeIf { it.isNotBlank() }
+    /** 解析当前是否已登录 + 用户名。只接受明确的账号元素或 /user/{id} 个人链接。 */
+    fun parseUserProfile(doc: Document): Pair<Boolean, String?> {
+        val html = doc.html()
+        // 存在登出链接即视为已登录（同时兼容新版「退出」与「登出」）
+        val hasLogout = doc.selectFirst("a[href*=/logout], a[href*=signout]") != null ||
+            html.contains(">登出<") || html.contains(">退出<")
+        if (!hasLogout && (html.contains("會員登錄/註冊") || html.contains("会员登录/注册"))) {
+            return false to null
+        }
+        // 1. 优先明确的用户名元素
+        val selectors = listOf(
+            ".user-name", ".profile-name", ".username:not(.dropdown-toggle)", ".user-text",
+            "a[href*=/user/].user-text", ".navbar .user-text",
+        )
+        for (sel in selectors) {
+            val raw = doc.selectFirst(sel)?.text()?.trim()?.removePrefix("@") ?: continue
+            if (isValidAccountName(raw)) return true to raw
+        }
+        // 2. 从个人中心链接 /user/{name} 或 /user/{name}/notice 提取账号 ID 作为昵称
+        for (a in doc.select("a[href*=/user/]")) {
+            val href = a.attr("href")
+            val m = Regex("""/user/([^/?#]+)(?:/(notice|info|profile))?$""").find(href)
+            if (m != null) {
+                val id = m.groupValues[1]
+                val text = a.text().trim()
+                // 如果链接文本本身是个人名而非「個人資料/收藏/历史」，优先用文本
+                if (isValidAccountName(text) && !text.contains("資料") && !text.contains("资料")) return true to text
+                if (isValidAccountId(id)) return true to id
+            }
+        }
+        if (hasLogout) return true to null
+        return false to null
+    }
+
+    private fun isValidAccountId(id: String): Boolean {
+        if (id.isBlank() || id.length > 30) return false
+        return id !in setOf("user", "notice", "history", "favorite")
+    }
+
+    private fun isValidAccountName(raw: String): Boolean {
+        if (raw.isBlank() || raw.length > 40 || raw.contains('\n')) return false
+        return raw !in setOf(
+            "我的", "登录", "登錄", "註冊", "注册", "登出", "退出", "會員登錄", "會員登錄/註冊",
+            "会员登录/注册", "已登录用户", "个人中心", "個人中心", "个人资料", "個人資料", "我的收藏",
+        )
+    }
+
+    /** 个人中心资料页 URL：/user/{id} */
+    fun parseUserPageUrl(doc: Document): String? {
+        for (a in doc.select("a[href*=/user/]")) {
+            val href = a.attr("href")
+            val m = Regex("""/user/([^/?#]+)(?:/(notice|info|profile))?$""").find(href) ?: continue
+            val id = m.groupValues[1]
+            if (isValidAccountId(id)) {
+                val full = a.absUrl("href")
+                val base = full.substringBefore("/user/").takeIf { it.startsWith("http") }
+                    ?: doc.location().substringBefore("/").ifBlank { "https://18comic.vip" }
+                return "$base/user/$id"
+            }
+        }
+        return null
+    }
+
+    /** 用户头像：站点真实结构是 img.header-personal-avatar，支持 media/users/ 路径 */
+    fun parseUserAvatar(doc: Document): String? {
+        val candidates = doc.select(
+            "img.header-personal-avatar, .header-personal-avatar, a[href*=/user/] img, " +
+                ".user-avatar img, .avatar img, .profile-avatar img, img.user-avatar",
+        )
+        for (img in candidates) {
+            val raw = sequenceOf("data-src", "data-original", "src")
+                .map { img.attr(it).trim() }.firstOrNull { it.isNotBlank() } ?: continue
+            if (raw.endsWith(".svg") || raw.contains("blank.jpg") || raw.contains("logo") ||
+                raw.contains("phicon")
+            ) continue
+            val attr = when {
+                img.hasAttr("data-src") && img.attr("data-src").trim() == raw -> "data-src"
+                img.hasAttr("data-original") && img.attr("data-original").trim() == raw -> "data-original"
+                else -> "src"
+            }
+            val absolute = if (raw.startsWith("http")) raw else runCatching { img.absUrl(attr) }.getOrDefault("")
+            if (absolute.isNotBlank()) return absolute
+        }
+        // 兜底：任意指向 media/users/ 的图片都可能是头像
+        val mediaImg = doc.selectFirst("img[src*=/media/users/], img[data-src*=/media/users/]")
+        if (mediaImg != null) {
+            val src = (mediaImg.attr("data-src").ifBlank { mediaImg.attr("src") })
+            if (src.isNotBlank()) return if (src.startsWith("http")) src else mediaImg.absUrl(if (mediaImg.hasAttr("data-src")) "data-src" else "src")
+        }
+        return null
+    }
+
+    /** 用户 UID：从个人主页链接提取 */
+    fun parseUserUid(doc: Document): String? {
+        val href = parseUserPageUrl(doc) ?: return null
+        return Regex("""/user/([^/?#]+)""").find(href)?.groupValues?.get(1)
+            ?.takeIf(::isValidAccountId)
+    }
 
     /** 收藏夹列表（含文件夹） */
     fun parseFavorites(doc: Document): Pair<List<Album>, List<FavoriteFolder>> {
         val albums = parseAlbumList(doc)
         val folders = mutableListOf(FavoriteFolder("0", "全部", albums.size))
-        for (a in doc.select("a[href*=/favorite/albums], a[href*=/favorite_album]")) {
+        for (a in doc.select("a[href*=/favorite/albums], a[href*=/favorite_album], a[href*=/favorite?folder=]")) {
             val txt = a.text().trim()
-            if (txt.isBlank() || txt.length > 30) continue
+            if (txt.isBlank() || txt.length > 30 || txt.contains("部")) continue
             val id = Regex("""folder=(\d+)""").find(a.attr("href"))?.groupValues?.get(1) ?: continue
             if (folders.none { it.id == id }) {
                 folders.add(FavoriteFolder(id, txt, 0))

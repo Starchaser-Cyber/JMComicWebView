@@ -44,14 +44,11 @@ class WebViewCookieJar(private val context: Context) : CookieJar {
     override fun loadForRequest(url: HttpUrl): List<Cookie> {
         val raw = cm.getCookie(url.toString()) ?: return emptyList()
         val out = mutableListOf<Cookie>()
-        for (pair in raw.split(";")) {
-            val seg = pair.trim()
-            if (seg.isEmpty()) continue
-            // 值里可能含 "="，只切第一个
-            val idx = seg.indexOf('=')
-            if (idx <= 0) continue
-            val name = seg.substring(0, idx)
-            val value = seg.substring(idx + 1)
+        // 同名 Cookie 只保留一份（后出现的 host-only 值优先于旧的 .domain 值），
+        // 否则请求同时带匿名 AVS 和登录 AVS，服务端永远读到前面的匿名值。
+        val unique = JmSession.parseUniqueCookieString(raw)
+        for ((name, value) in unique) {
+            val idx = 0
             val b = Cookie.Builder()
                 .name(name)
                 .value(value)

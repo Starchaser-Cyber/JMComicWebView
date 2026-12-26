@@ -51,8 +51,10 @@ class SyncEngine(
     /** 登录态判定：本地存了用户名且站点还有会话 Cookie */
     fun isLoggedIn(): Boolean {
         val ctx = io.github.starchaser.jmclient.data.net.JmHttp.appContext ?: return false
-        if (JmSession.savedName(ctx).isNullOrBlank()) return false
-        return JmSession.hasSessionCookie()
+        val hasCookies = JmSession.hasSessionCookie(io.github.starchaser.jmclient.data.net.JmHttp.activeMirror)
+        if (!hasCookies) return false
+        // 用户名不是登录凭证；WebView 可能先确认 Cookie，再异步补全资料
+        return io.github.starchaser.jmclient.data.net.SessionStore.state.value.loggedIn || hasCookies
     }
 
     /**
@@ -105,15 +107,35 @@ class SyncEngine(
         }
 
         // ── 第二步：拉云端收藏 ──
-        val remote = runCatching { fetchAllRemoteFavorites() }.getOrNull()
+        val remoteResult = runCatching { fetchAllRemoteFavorites() }
+        val remote = remoteResult.getOrNull()
         if (remote == null) {
-            // 拉取失败：本地推送结果保留，不动本地列表
+            val err = remoteResult.exceptionOrNull()
+            val reason = when (err) {
+                is io.github.starchaser.jmclient.data.repo.RepoException -> err.error.message
+                is io.github.starchaser.jmclient.data.net.SiteHttp.HttpSignal -> "HTTP ${err.code}"
+                null -> "未知"
+                else -> err.javaClass.simpleName
+            }
+            android.util.Log.w("SyncErr", "remote favorites failed: $reason", err)
             return@withContext Result(
                 ok = false,
                 uploaded = uploaded,
                 removed = removed,
                 failed = failed,
-                message = "云端收藏拉取失败，本地数据未改动",
+                message = "云端收藏拉取失败（$reason），本地未改动",
+            )
+        }
+
+        // 本地存在已同步收藏而云端突然为空，必须视为可疑结果，避免错误页/旧会话造成误删。
+        val localBeforeMerge = store.favorites()
+        if (remote.isEmpty() && localBeforeMerge.any { it.syncState == SyncState.SYNCED }) {
+            return@withContext Result(
+                ok = false,
+                uploaded = uploaded,
+                removed = removed,
+                failed = failed + 1,
+                message = "云端收藏返回空列表，已保留本地数据，请重试",
             )
         }
 

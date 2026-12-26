@@ -62,11 +62,19 @@ object Endpoints {
     fun search(path: String, keyword: String, order: String, time: String, page: Int): String =
         "$path?search_query=$keyword&page=$page&o=$order&t=$time"
 
-    // ---------- 账号 ----------
-    fun favorites(folderId: String, page: Int): String =
-        "/favorite/albums?page=$page&folder=$folderId"
+    // ---------- 账号（站点真实路径：带用户名段） ----------
+    fun favorites(folderId: String, page: Int, username: String? = null): String {
+        val base = if (!username.isNullOrBlank()) "/user/${java.net.URLEncoder.encode(username, "UTF-8")}/favorite/albums"
+                   else "/favorite/albums"
+        val fp = if (folderId == "0" || folderId.isBlank()) "" else "&folder=$folderId"
+        return "$base?page=$page$fp"
+    }
 
-    fun history(page: Int): String = "/user/history?page=$page"
+    fun history(page: Int, username: String? = null): String {
+        val base = if (!username.isNullOrBlank()) "/user/${java.net.URLEncoder.encode(username, "UTF-8")}/favorite/watchlist"
+                   else "/user/history"
+        return "$base?page=$page"
+    }
 
     // ---------- 论坛 ----------
     fun forum(page: Int): String = "/forum?page=$page"

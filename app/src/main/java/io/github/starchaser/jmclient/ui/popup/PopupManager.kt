@@ -75,12 +75,16 @@ class PopupManager(
                 val p: Promo? = remote.promo
                 when {
                     ann != null && ann.title.isNotBlank() -> {
-                        notify.add(id = "announcement-${ann.title.hashCode()}", title = ann.title,
+                        val annKey = "${ann.title}|${ann.content.take(80)}"
+                        notify.add(id = "announcement-${annKey.hashCode()}", title = ann.title,
                             content = ann.content, link = ann.link,
                             type = "announcement")
                         onNotifyChanged()
-                        // 启动公告改窗口化，不再 push 全屏页
-                        state = State.AnnouncementPopup(ann)
+                        // 同一条公告只弹一次窗，通知中心仍然保留记录
+                        if (store.lastAnnouncementKey != annKey) {
+                            store.lastAnnouncementKey = annKey
+                            state = State.AnnouncementPopup(ann)
+                        }
                     }
                     p != null && p.enabled -> state = State.PromoPopup(p)
                 }
