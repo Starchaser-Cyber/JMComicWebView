@@ -28,5 +28,7 @@ class JmApplication : Application() {
         val store = LocalStore(this)
         CacheManager.applyTier(CacheTier.of(store.cacheTier))
         CacheManager.setEnabled(store.cacheEnabled)
+        val budget = io.github.starchaser.jmclient.data.cache.CacheTier.of(store.cacheTier).diskBytes
+        io.github.starchaser.jmclient.data.image.JmImage.configureDiskCache(this, budget)
     }
 }

@@ -17,7 +17,12 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -54,7 +59,7 @@ import io.github.starchaser.jmclient.ui.component.EmptyBox
 import io.github.starchaser.jmclient.ui.component.ErrorBox
 import io.github.starchaser.jmclient.ui.component.LoadingBox
 
-/** 排行榜 */
+/** 排行榜（D3 完整版：日/周/月/最多喜欢 Tab + 名次 + 分页） */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RankingScreen(
@@ -63,33 +68,65 @@ fun RankingScreen(
     onOpenAlbum: (Album) -> Unit,
     onOpenWeb: () -> Unit = {},
 ) {
-    var sections by remember { mutableStateOf<List<HomeSection>>(emptyList()) }
+    val tabs = listOf(
+        Triple("日榜", "mv", "t"),
+        Triple("周榜", "mv", "w"),
+        Triple("月榜", "mv", "m"),
+        Triple("最多喜欢", "tf", "a"),
+    )
+    var selectedTab by rememberSaveable { mutableStateOf(0) }
+    var albums by remember(selectedTab) { mutableStateOf<List<Album>>(emptyList()) }
+    var page by remember(selectedTab) { mutableStateOf(1) }
+    var totalPage by remember(selectedTab) { mutableStateOf(1) }
     var loading by remember { mutableStateOf(true) }
+    var loadingMore by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<AppError?>(null) }
     var reload by remember { mutableStateOf(0) }
-    // 滚动位置跨页面保留：进详情再返回时停在原位置
     val rankGridState = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
 
-    LaunchedEffect(reload) {
-        loading = true
-        error = null
-        try {
-            sections = repo.ranking()
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: RepoException) {
-            error = e.error
-        } catch (e: Exception) {
-            error = AppError.Unknown(e.message)
-        } finally {
-            loading = false
+    suspend fun fetch(p: Int) {
+        val (_, order, time) = tabs[selectedTab]
+        val sec = HomeSection(tabs[selectedTab].first, emptyList(), "$order-$time")
+        val r = repo.section(sec, p)
+        totalPage = r.totalPage.coerceAtLeast(1)
+        if (p == 1) albums = r.albums else {
+            val known = albums.map { it.id }.toSet()
+            albums = (albums + r.albums.filter { it.id !in known }).distinctBy { it.id }
+        }
+        page = p
+    }
+
+    LaunchedEffect(selectedTab, reload) {
+        if (albums.isEmpty() || reload > 0) {
+            loading = true
+            error = null
+            try { fetch(1) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: RepoException) { error = e.error }
+            catch (e: Exception) { error = AppError.Unknown(e.message) }
+            finally { loading = false }
+        }
+    }
+
+    // 触底加载下一页
+    val nearEnd by androidx.compose.runtime.remember(albums.size) {
+        androidx.compose.runtime.derivedStateOf {
+            val last = rankGridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            albums.isNotEmpty() && last >= albums.size - 6
+        }
+    }
+    LaunchedEffect(nearEnd) {
+        if (nearEnd && !loading && !loadingMore && page < totalPage) {
+            loadingMore = true
+            try { fetch(page + 1) } catch (_: Exception) { }
+            loadingMore = false
         }
     }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("排行榜", fontWeight = FontWeight.Bold) },
+                title = { Text("排行榜", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
@@ -102,22 +139,40 @@ fun RankingScreen(
         },
         containerColor = MaterialTheme.colorScheme.surface,
     ) { pad ->
-        Box(Modifier.padding(pad).fillMaxSize()) {
-            when {
-                loading -> LoadingBox()
-                error != null -> ErrorBox(error = error!!, onRetry = { reload++ }, onOpenWeb = onOpenWeb)
-                sections.isEmpty() -> EmptyBox("没有取到排行榜，可能站点改版或需要登录")
-                else -> {
-                    val albums = sections.flatMap { it.items }.distinctBy { it.id }
-                    LazyVerticalGrid(
+        Column(Modifier.padding(pad).fillMaxSize()) {
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                tabs.forEachIndexed { i, (label, _, _) ->
+                    SegmentedButton(
+                        selected = selectedTab == i,
+                        onClick = { selectedTab = i },
+                        shape = SegmentedButtonDefaults.itemShape(i, tabs.size),
+                    ) { Text(label, style = MaterialTheme.typography.labelMedium) }
+                }
+            }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                when {
+                    loading -> LoadingBox()
+                    error != null && albums.isEmpty() -> ErrorBox(error = error!!, onRetry = { reload++ }, onOpenWeb = onOpenWeb)
+                    albums.isEmpty() -> EmptyBox(if (selectedTab == 0) "今日榜单暂未更新，试试周榜或最多喜欢" else "暂无排行数据")
+                    else -> LazyVerticalGrid(
                         state = rankGridState,
                         columns = GridCells.Fixed(3),
-                        contentPadding = PaddingValues(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        items(albums, key = { it.id }) { a ->
-                            AlbumCard(album = a, onClick = { onOpenAlbum(a) })
+                        gridItemsIndexed(albums, key = { _, a -> a.id }) { index, a ->
+                            Column {
+                                Text(
+                                    "#${index + 1}",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Black,
+                                    color = if (index < 3) io.github.starchaser.jmclient.ui.theme.LocalStatusColors.current.accentInk
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(start = 4.dp, bottom = 4.dp),
+                                )
+                                AlbumCard(album = a, onClick = { onOpenAlbum(a) })
+                            }
                         }
                     }
                 }

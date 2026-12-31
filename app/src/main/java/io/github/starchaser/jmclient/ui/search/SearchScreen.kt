@@ -128,12 +128,17 @@ fun SearchScreen(
         )
     }
     var order by rememberSaveable { mutableStateOf(SortOrder.Latest) }
+    var timeRangeSel by rememberSaveable { mutableStateOf("a") }
+    var categorySel by rememberSaveable { mutableStateOf("") }
+    var showAdvancedFilter by remember { mutableStateOf(false) }
+    var showBlockedInSearch by remember { mutableStateOf(false) }
     var page by rememberSaveable { mutableStateOf(1) }
     var totalPage by rememberSaveable { mutableStateOf(1) }
     var requestTicket by remember { mutableIntStateOf(0) }
     val scopeJob = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
     val historyListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+    val displayResults = if (showBlockedInSearch) results else results.filterNot { store.isBlockedAlbum(it) }
     val resultsGridState = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
 
     fun runSearch(targetPage: Int, append: Boolean) {
@@ -145,7 +150,7 @@ fun SearchScreen(
             error = null
             searched = true
             try {
-                val filter = SearchFilter(scope = scope, order = order)
+                val filter = SearchFilter(scope = scope, order = order, timeRange = timeRangeSel, category = categorySel)
                 val r = repo.search(keyword, targetPage, filter)
                 if (ticket != requestTicket) return@launch   // 已被更新的请求取代
                 results = if (append) (results + r.albums).distinctBy { it.id } else r.albums
@@ -362,6 +367,44 @@ fun SearchScreen(
                         }
                     }
 
+                    // D2 高级筛选折叠入口（渐进披露）
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextButton(onClick = { showAdvancedFilter = !showAdvancedFilter }) {
+                            val activeCount = (if (timeRangeSel != "a") 1 else 0) + (if (categorySel.isNotEmpty()) 1 else 0)
+                            Text(if (showAdvancedFilter) "收起筛选 ^" else "筛选${if (activeCount > 0) " ($activeCount)" else ""}")
+                        }
+                        Spacer(Modifier.weight(1f))
+                    }
+                    if (showAdvancedFilter) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                        ) {
+                            listOf("a" to "全部", "t" to "今天", "w" to "本周", "m" to "本月").forEach { (v, label) ->
+                                FilterChip(
+                                    selected = timeRangeSel == v,
+                                    onClick = { timeRangeSel = v; runSearch(1, false) },
+                                    label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                                )
+                            }
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                        ) {
+                            listOf("" to "全部类型", "hanman" to "韩漫", "doujin" to "同人", "single" to "单本", "short" to "短篇").forEach { (v, label) ->
+                                FilterChip(
+                                    selected = categorySel == v,
+                                    onClick = { categorySel = v; runSearch(1, false) },
+                                    label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                                )
+                            }
+                        }
+                    }
+
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -398,7 +441,7 @@ fun SearchScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        items(results, key = { it.id }) { a ->
+                        items(displayResults, key = { it.id }) { a ->
                             AlbumCard(album = a, onClick = { onOpenAlbum(a) })
                         }
                     }

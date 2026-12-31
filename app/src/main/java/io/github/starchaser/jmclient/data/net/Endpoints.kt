@@ -26,10 +26,11 @@ object Endpoints {
     }
 
     /** 统一搜索：main_tag 0=名称 1=作品 2=作者 3=标签 4=人物 */
-    fun searchPhotos(keyword: String, mainTag: Int, order: String = "mr", time: String = "a", page: Int = 1): String {
+    fun searchPhotos(keyword: String, mainTag: Int, order: String = "mr", time: String = "a", page: Int = 1, category: String = ""): String {
         val enc = java.net.URLEncoder.encode(keyword, "UTF-8")
         val mt = if (mainTag < 0) "" else "&main_tag=$mainTag"
-        return "/search/photos?search_query=$enc$mt&o=$order&t=$time&page=$page"
+        val typePath = if (category.isBlank()) "" else "/$category"
+        return "/search/photos$typePath?search_query=$enc$mt&o=$order&t=$time&page=$page"
     }
 
     fun searchBlogs(keyword: String, page: Int = 1): String {

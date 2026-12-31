@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
@@ -89,13 +90,21 @@ fun LibraryScreen(
         io.github.starchaser.jmclient.data.library.AlbumMetadataHydrator(repo, store)
     }
     var folderFilter by remember { mutableStateOf("0") }
+    var shelfQuery by remember { mutableStateOf("") }
+    var sortByRecent by remember { mutableStateOf(true) }
+    var confirmClearHistory by remember { mutableStateOf(false) }
+    val filterAlbums: (List<Album>) -> List<Album> = { list ->
+        val q = shelfQuery.trim()
+        val filtered = if (q.isEmpty()) list else list.filter { it.title.contains(q, ignoreCase = true) || (it.author ?: "").contains(q, ignoreCase = true) }
+        if (sortByRecent || q.isNotEmpty()) filtered else filtered.sortedBy { it.title }
+    }
     var customFolders by remember(library) { mutableStateOf(store.customFolders()) }
     var showFolderDialog by remember { mutableStateOf(false) }
     var newFolderName by remember { mutableStateOf("") }
     var movingAlbumId by remember { mutableStateOf<String?>(null) }
     val list = when (tab) {
-        0 -> if (folderFilter == "0") favorites else store.favoritesIn(folderFilter)
-        1 -> history
+        0 -> filterAlbums(if (folderFilter == "0") favorites else store.favoritesIn(folderFilter))
+        1 -> filterAlbums(history)
         else -> emptyList()
     }
 
@@ -152,6 +161,22 @@ fun LibraryScreen(
         if (r.ok) lastFavSyncTime = System.currentTimeMillis()
         LibraryStore.publish()
         hydrator.enqueue(store.favorites())
+        // B4 新话检测：只在手动同步成功或首次进入已登录书架时后台静默对比（最多前 20 部）
+        if (r.ok) {
+            val nc = io.github.starchaser.jmclient.data.remote.NotificationCenter(store)
+            runCatching {
+                syncEngine.checkNewChapters().forEach { (alb, diff) ->
+                    nc.addOrUpdate(
+                        id = "new_chap_${alb.id}_${alb.chapterCount}",
+                        title = "追更提醒：《${alb.title.take(24)}》",
+                        content = "更新了 $diff 话，当前共 ${alb.chapterCount} 话，点击继续阅读",
+                        type = "album_${alb.id}",
+                        versionCode = alb.chapterCount,
+                        level = "info",
+                    )
+                }
+            }
+        }
     }
 
     // 本地收藏里有占位标题/失效封面的也一并补齐
@@ -221,10 +246,7 @@ fun LibraryScreen(
                     }
                     if (tab == 1 && history.isNotEmpty()) {
                         IconButton(
-                            onClick = {
-                                store.clearHistory()
-                                refresh++
-                            }
+                            onClick = { confirmClearHistory = true }
                         ) {
                             Icon(Icons.Default.Delete, contentDescription = "清空历史")
                         }
@@ -249,6 +271,25 @@ fun LibraryScreen(
                         onClick = { tab = i },
                         shape = SegmentedButtonDefaults.itemShape(i, 3),
                     ) { Text(label, style = MaterialTheme.typography.labelMedium) }
+                }
+            }
+
+            if (tab != 2) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = shelfQuery,
+                        onValueChange = { shelfQuery = it },
+                        placeholder = { Text(if (tab == 0) "搜索书架内标题 / 作者" else "搜索历史") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { sortByRecent = !sortByRecent }) {
+                        Text(if (sortByRecent) "时间序" else "标题序")
+                    }
                 }
             }
 
@@ -480,5 +521,24 @@ fun LibraryScreen(
             },
         )
     }
+
+    if (confirmClearHistory) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmClearHistory = false },
+            title = { Text("清空浏览历史？") },
+            text = { Text("将清空全部 ${history.size} 条历史记录（不影响收藏和下载）。此操作不可撤销。") },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    store.clearHistory()
+                    confirmClearHistory = false
+                    refresh++
+                }) { Text("确认清空", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { confirmClearHistory = false }) { Text("取消") }
+            },
+        )
+    }
 }
+
 

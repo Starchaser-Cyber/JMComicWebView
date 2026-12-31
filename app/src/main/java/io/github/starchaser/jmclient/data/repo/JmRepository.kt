@@ -41,6 +41,8 @@ class JmRepository {
 
     val mirrors: List<String> get() = http.mirrors
 
+    fun setMirror(url: String) { http.switchMirrorTo(url) }
+
     fun toError(e: Throwable): AppError = ErrorMapper.map(e)
 
     // ---------- 目录 ----------

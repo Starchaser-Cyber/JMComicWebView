@@ -1,10 +1,16 @@
 package io.github.starchaser.jmclient.ui.home
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -68,9 +74,14 @@ fun HomeScreen(
     onOpenSection: (HomeSection) -> Unit,
     onOpenNotifications: () -> Unit = {},
     unreadCount: Int = 0,
+    store: io.github.starchaser.jmclient.data.store.LocalStore? = null,
 ) {
     // ViewModel 活着的时候缓存就在，回退回来不会重新拉
     val vm: HomeViewModel = viewModel(factory = VmFactory { HomeViewModel(repo) })
+    var homeLayoutTick by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var showModuleEditor by remember { androidx.compose.runtime.mutableStateOf(false) }
+    val homeCtx = androidx.compose.ui.platform.LocalContext.current
+    val localStore = store ?: remember { io.github.starchaser.jmclient.data.store.LocalStore(homeCtx) }
     val st by vm.state.collectAsState()
     val sections = st.sections
     val loading = st.loading
@@ -146,24 +157,59 @@ fun HomeScreen(
                 else -> {
                     // 滚动位置跨页面保留：切 tab 或进详情再返回时停在原位置
                     val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+                    // D4 首页模块自定义：按用户顺序/隐藏设置排列，并支持单组换一批
+                    val order = remember(homeLayoutTick) { localStore.homeSectionOrder() }
+                    val hidden = remember(homeLayoutTick) { localStore.homeHiddenSections() }
+                    var rotationMap by remember { androidx.compose.runtime.mutableStateOf(mapOf<String, Int>()) }
+                    val orderedSections = order.mapNotNull { k -> sections.firstOrNull { it.key == k || (k == "mv-m" && it.key.isBlank() && it.title == "月排行") } }
+                        .filter { it.key !in hidden && it.key !in hidden }
+
                     LazyColumn(
                         state = listState,
                         contentPadding = PaddingValues(bottom = 24.dp),
                     ) {
-                        sections.forEach { sec ->
-                            item(key = "t_${sec.title}") {
-                                SectionHeader(
-                                    title = sec.title,
-                                    action = "查看更多",
-                                    onAction = { onOpenSection(sec) },
+                        item(key = "home_custom_entry") {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End) {
+                                Text(
+                                    "管理首页模块",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = io.github.starchaser.jmclient.ui.theme.LocalStatusColors.current.accentInk,
+                                    modifier = Modifier.clickable { showModuleEditor = true }.padding(6.dp),
                                 )
                             }
-                            item(key = "r_${sec.title}") {
+                        }
+                        orderedSections.forEach { sec ->
+                            item(key = "t_${sec.key}") {
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                    Box(Modifier.weight(1f)) {
+                                        SectionHeader(
+                                            title = sec.title,
+                                            action = "查看更多",
+                                            onAction = { onOpenSection(sec) },
+                                        )
+                                    }
+                                    Text(
+                                        "换一批",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = io.github.starchaser.jmclient.ui.theme.LocalStatusColors.current.textTertiary,
+                                        modifier = Modifier.clickable {
+                                            val cur = rotationMap[sec.key] ?: 0
+                                            rotationMap = rotationMap + (sec.key to (cur + 1))
+                                        }.padding(end = 16.dp),
+                                    )
+                                }
+                            }
+                            item(key = "r_${sec.key}") {
+                                val shift = rotationMap[sec.key] ?: 0
+                                val rotated = if (sec.items.size <= 8) sec.items else {
+                                    val off = (shift * 7) % sec.items.size
+                                    (sec.items.drop(off) + sec.items.take(off)).take(20)
+                                }
                                 LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 12.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
-                                    items(sec.items, key = { "${sec.title}_${it.id}" }) { a ->
+                                    items(rotated, key = { "${sec.key}_${it.id}" }) { a ->
                                         AlbumCardSmall(album = a, onClick = { onOpenAlbum(a) })
                                     }
                                 }
@@ -174,4 +220,40 @@ fun HomeScreen(
             }
         }
     }
+
+    if (showModuleEditor) {
+        androidx.compose.material3.ModalBottomSheet(
+            onDismissRequest = { showModuleEditor = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(20.dp)) {
+                Text("管理首页模块", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(12.dp))
+                val order = remember(homeLayoutTick) { localStore.homeSectionOrder() }
+                val labels = mapOf("latest" to "最近更新", "mv-t" to "日排行", "mv-w" to "周排行", "mv-m" to "月排行", "tf-a" to "最多喜欢", "mv-a" to "最多观看")
+                order.forEachIndexed { i, k ->
+                    val hidden = localStore.homeHiddenSections().contains(k)
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        androidx.compose.material3.Switch(
+                            checked = !hidden,
+                            onCheckedChange = { on ->
+                                val cur = localStore.homeHiddenSections().toMutableSet()
+                                if (on) cur.remove(k) else cur.add(k)
+                                localStore.setHomeHiddenSections(cur)
+                                homeLayoutTick++
+                            },
+                        )
+                        Text(labels[k] ?: k, modifier = Modifier.weight(1f).padding(start = 12.dp))
+                        TextButton(onClick = { localStore.moveHomeSection(k, true); homeLayoutTick++ }) { Text("上移") }
+                        TextButton(onClick = { localStore.moveHomeSection(k, false); homeLayoutTick++ }) { Text("下移") }
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+        }
+    }
 }
+

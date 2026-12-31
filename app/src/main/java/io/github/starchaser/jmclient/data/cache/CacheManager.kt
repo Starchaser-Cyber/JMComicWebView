@@ -188,6 +188,9 @@ object CacheManager {
         val want = if (tier.diskBytes < 0) heap / 2 else (tier.diskBytes / 8).coerceAtMost(heap / 2)
         // 条目数不设上限（需求：滑走滑回不重载），只用字节兜底防 OOM
         JmImage.configure(maxEntries = Int.MAX_VALUE / 2, maxBytes = want)
+        // 同步调整图片磁盘缓存预算
+        val ctx = appContext
+        if (ctx != null) JmImage.configureDiskCache(ctx, tier.diskBytes)
     }
 
     fun setEnabled(on: Boolean) {

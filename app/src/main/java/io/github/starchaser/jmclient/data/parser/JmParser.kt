@@ -575,6 +575,20 @@ object JmParser {
         return null
     }
 
+    /** 解析个人主页的等级（如 Lv.12）和积分/JCoins */
+    fun parseUserLevel(doc: Document): String? {
+        val html = doc.body().text()
+        return Regex("""Lv\.\s*\d+|Lv\d+|等级\s*[:：]?\s*\d+""", RegexOption.IGNORE_CASE)
+            .find(html)?.value?.replace(" ", "")?.take(12)
+    }
+
+    fun parseUserScore(doc: Document): String? {
+        val html = doc.body().text()
+        val m = Regex("""(?:JCoins|积分|金幣|金币)[:：]?\s*([0-9,]+)""", RegexOption.IGNORE_CASE).find(html)
+            ?: Regex("""([0-9,]+)\s*(?:JCoins|积分|金幣)""", RegexOption.IGNORE_CASE).find(html)
+        return m?.let { it.groupValues.getOrNull(1)?.takeIf { g -> g.isNotBlank() } ?: it.value }
+    }
+
     /** 用户头像：站点真实结构是 img.header-personal-avatar，支持 media/users/ 路径 */
     fun parseUserAvatar(doc: Document): String? {
         val candidates = doc.select(

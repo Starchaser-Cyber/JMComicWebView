@@ -302,9 +302,13 @@ private fun AppRoot(
                     onClick = { n ->
                         notificationCenter.markRead(n.id)
                         notifRefresh++
-                        when (n.type) {
-                            "update" -> popup.checkNow()
-                            "web" -> if (n.link.isNotBlank()) nav.push(Route.Web(n.link, n.title))
+                        when {
+                            n.type.startsWith("album_") -> {
+                                val aid = n.type.removePrefix("album_")
+                                nav.push(Route.Detail(aid, n.title.removePrefix("追更提醒：《").substringBeforeLast("》")))
+                            }
+                            n.type == "update" -> popup.checkNow()
+                            n.type == "web" -> if (n.link.isNotBlank()) nav.push(Route.Web(n.link, n.title))
                             else -> {
                                 // 公告类：有内容就打开公告详情，否则退回链接
                                 if (n.content.isNotBlank()) {
@@ -574,6 +578,7 @@ private fun MainScaffold(
             when (nav.tab) {
                 MainTab.Home -> HomeScreen(
                     repo = repo,
+                    store = store,
                     onOpenAlbum = { a -> nav.push(Route.Detail(a.id, a.title)) },
                     onOpenSearch = { nav.selectTab(MainTab.Search) },
                     onOpenSettings = { nav.push(Route.Settings) },

@@ -80,6 +80,10 @@ class AccountRepo(private val http: SiteHttp) {
 
     // ---------- 资料 ----------
 
+    suspend fun chapterCountById(id: String): io.github.starchaser.jmclient.data.model.AlbumDetail = guard {
+        JmParser.parseAlbumDetail(http.fetchDoc(Endpoints.album(id), ttlMs = io.github.starchaser.jmclient.data.cache.CacheManager.CACHE_ON), id)
+    }
+
     suspend fun profile(): UserProfile? = guard {
         // 首页导航与个人主页两级解析；个人主页通常才有完整头像
         val home = http.fetchDoc(Endpoints.HOME)
@@ -101,6 +105,8 @@ class AccountRepo(private val http: SiteHttp) {
             name = name,
             avatar = detail?.let(JmParser::parseUserAvatar) ?: JmParser.parseUserAvatar(home),
             uid = detail?.let(JmParser::parseUserUid) ?: JmParser.parseUserUid(home),
+            level = detail?.let(JmParser::parseUserLevel) ?: JmParser.parseUserLevel(home),
+            score = detail?.let(JmParser::parseUserScore),
         )
     }
 

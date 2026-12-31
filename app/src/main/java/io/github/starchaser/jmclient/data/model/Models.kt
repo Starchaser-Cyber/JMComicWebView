@@ -251,6 +251,7 @@ data class UserProfile(
     val level: String? = null,
     val uid: String? = null,
     val isLoggedIn: Boolean = true,
+    val score: String? = null,
 )
 
 /** 收藏夹分组 */

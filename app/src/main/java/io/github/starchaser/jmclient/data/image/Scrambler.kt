@@ -312,6 +312,10 @@ object JmImage {
         maxWidth: Int,
     ): Bitmap? = withContext(Dispatchers.IO) {
         cacheGet(url)?.let { return@withContext it }
+        readDiskCache(url)?.let { diskBmp ->
+            cachePut(url, diskBmp)
+            return@withContext diskBmp
+        }
 
         // 限流 + 可取消：滑走时正在解码的任务要能立刻停下
         val bytes = decodeSemaphore.withPermit { fetchBytes(url) } ?: return@withContext null
@@ -365,6 +369,7 @@ object JmImage {
         } else unscrambled
 
         cachePut(url, result)
+        writeDiskCache(url, result)
         result
     }
 
@@ -375,12 +380,78 @@ object JmImage {
     suspend fun loadCover(url: String, maxWidth: Int = 720): Bitmap? =
         load(url, scrambleId = "", aid = "", maxWidth = maxWidth)
 
+
+    // ── 磁盘缓存持久化（S2）：存已还原的图片（WebP 82%），受设置容量档位约束 ──
+    @Volatile var diskCacheDir: java.io.File? = null
+    @Volatile private var diskBudgetBytes: Long = 300L * 1024 * 1024
+
+    fun configureDiskCache(context: android.content.Context, budgetBytes: Long) {
+        diskCacheDir = java.io.File(context.applicationContext.cacheDir, "jm_images_disk").apply { mkdirs() }
+        // -1 表示不限制，这里设一个软上限 4GB 防爆盘
+        diskBudgetBytes = if (budgetBytes < 0) 4L * 1024 * 1024 * 1024 else budgetBytes
+    }
+
+    fun diskCacheUsedBytes(): Long = runCatching {
+        diskCacheDir?.listFiles()?.sumOf { it.length() } ?: 0L
+    }.getOrDefault(0L)
+
+    fun clearDiskCache() {
+        runCatching { diskCacheDir?.listFiles()?.forEach { it.delete() } }
+    }
+
+    private fun diskFileFor(url: String): java.io.File? {
+        val dir = diskCacheDir ?: return null
+        val h = try {
+            java.security.MessageDigest.getInstance("SHA-256").digest(url.toByteArray()).joinToString("") { "%02x".format(it) }
+        } catch (_: Exception) { url.hashCode().toString() }
+        return java.io.File(dir, "$h.webp")
+    }
+
+    private fun readDiskCache(url: String): Bitmap? = runCatching {
+        val f = diskFileFor(url) ?: return null
+        if (!f.isFile) return null
+        val opts = BitmapFactory.Options().apply {
+            inPreferredConfig = Bitmap.Config.RGB_565
+            inScaled = false
+        }
+        BitmapFactory.decodeFile(f.absolutePath, opts)?.also { f.setLastModified(System.currentTimeMillis()) }
+    }.getOrNull()
+
+    private fun writeDiskCache(url: String, bmp: Bitmap) {
+        runCatching {
+            val f = diskFileFor(url) ?: return
+            val tmp = java.io.File(f.parent, f.name + ".tmp")
+            java.io.FileOutputStream(tmp).use { out ->
+                bmp.compress(Bitmap.CompressFormat.WEBP, 82, out)
+                out.flush()
+            }
+            tmp.renameTo(f)
+            trimDiskCacheIfNeeded()
+        }
+    }
+
+    private fun trimDiskCacheIfNeeded() {
+        val dir = diskCacheDir ?: return
+        val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".webp") }?.toMutableList() ?: return
+        val total = files.sumOf { it.length() }
+        if (total <= diskBudgetBytes) return
+        // LRU 按最后修改时间删最旧的
+        files.sortBy { it.lastModified() }
+        var toFree = total - (diskBudgetBytes * 0.85).toLong()
+        for (f in files) {
+            if (toFree <= 0) break
+            val len = f.length()
+            if (f.delete()) toFree -= len
+        }
+    }
+
     /** 清空缓存。故意不 recycle：正在显示的 Bitmap 被回收会崩溃。 */
     fun clearCache() {
         synchronized(cacheLock) {
             cache.clear()
             cacheBytes = 0L
         }
+        clearDiskCache()
     }
 }
 

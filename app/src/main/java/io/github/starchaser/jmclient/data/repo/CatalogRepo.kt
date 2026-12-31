@@ -82,8 +82,9 @@ class CatalogRepo(private val http: SiteHttp) {
             base + (if (base.contains('?')) "&" else "?") + "page=$page"
         } else base
         val doc = http.fetchDoc(path, ttlMs = CacheManager.CACHE_ON)
+        val list = JmParser.parseAlbumList(doc, 60)
         SearchResult(
-            albums = JmParser.parseAlbumList(doc, 60),
+            albums = list,
             totalPage = JmParser.parseTotalPage(doc),
             currentPage = page,
         )
@@ -133,7 +134,7 @@ class CatalogRepo(private val http: SiteHttp) {
             keyword.isBlank() -> Endpoints.albums(filter.order.value, filter.timeRange, page)
             else -> Endpoints.searchPhotos(
                 keyword, filter.scope.mainTag,
-                filter.order.value, filter.timeRange, page,
+                filter.order.value, filter.timeRange, page, filter.category,
             )
         }
         val doc = http.fetchDoc(path, ttlMs = CacheManager.CACHE_ON)
@@ -145,6 +146,8 @@ class CatalogRepo(private val http: SiteHttp) {
     }
 
     // ---------- 详情 / 章节 ----------
+
+    suspend fun chapterCountById(id: String): AlbumDetail = album(id)
 
     suspend fun album(id: String): AlbumDetail = guard {
         JmParser.parseAlbumDetail(http.fetchDoc(Endpoints.album(id), ttlMs = CacheManager.CACHE_ON), id)

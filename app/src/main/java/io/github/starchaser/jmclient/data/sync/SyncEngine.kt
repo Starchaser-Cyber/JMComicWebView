@@ -184,6 +184,21 @@ class SyncEngine(
             downloaded++
         }
 
+        // B3 云端文件夹只读映射（只读拉取非默认文件夹，把云端分组名写到本地分组字段）
+        runCatching {
+            val (_, cloudFolders) = account.favorites(folderId = "0", page = 1)
+            val folderLabels = mutableMapOf<String, String>()
+            cloudFolders.filter { it.id != "0" && it.name.isNotBlank() }.take(8).forEach { folder ->
+                val label = "云端·" + folder.name.trim().take(12)
+                folderLabels[folder.id] = label
+                val (inFolder, _) = account.favorites(folderId = folder.id, page = 1)
+                val idsIn = inFolder.map { it.id }.toSet()
+                for (i in merged.indices) {
+                    if (merged[i].id in idsIn) merged[i] = merged[i].copy(folderId = label)
+                }
+            }
+        }
+
         store.replaceFavorites(merged)
 
         val msg = buildString {
@@ -223,6 +238,25 @@ class SyncEngine(
             page++
         }
         return all
+    }
+
+    /** B4 追更检测：对比收藏作品上次记录的话数，返回有更新的作品列表（只读拉取，不改网站数据） */
+    suspend fun checkNewChapters(): List<Pair<Album, Int>> = withContext(Dispatchers.IO) {
+        val ctx = io.github.starchaser.jmclient.data.net.JmHttp.appContext ?: return@withContext emptyList()
+        val prefs = ctx.getSharedPreferences("jm_track_new", android.content.Context.MODE_PRIVATE)
+        val favs = store.visibleFavorites().take(30)
+        val updates = mutableListOf<Pair<Album, Int>>()
+        for (alb in favs) {
+            val d = runCatching { account.chapterCountById(alb.id) }.getOrNull() ?: continue
+            val key = "cnt_${alb.id}"
+            val prev = prefs.getInt(key, -1)
+            val nowCount = d.album.chapterCount
+            prefs.edit().putInt(key, nowCount).apply()
+            if (prev in 1 until nowCount) {
+                updates.add(alb.copy(chapterCount = nowCount) to (nowCount - prev))
+            }
+        }
+        updates
     }
 
     companion object {

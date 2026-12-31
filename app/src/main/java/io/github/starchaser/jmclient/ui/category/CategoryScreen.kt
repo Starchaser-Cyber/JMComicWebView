@@ -96,7 +96,10 @@ fun CategoryScreen(
         factory = VmFactory { CategoryViewModel(repo) },
     )
     val st by vm.state.collectAsState()
-    val albums = st.albums
+    var showBlocked by remember { mutableStateOf(false) }
+    val allAlbums = st.albums
+    val albums = if (showBlocked) allAlbums else allAlbums.filterNot { store.isBlockedAlbum(it) }
+    val hiddenBlockedCount = if (showBlocked) 0 else (allAlbums.size - albums.size)
     val loading = st.loading
     val refreshing = st.refreshing
     val error = st.error
@@ -229,6 +232,18 @@ fun CategoryScreen(
                         ) {
                             items(albums, key = { it.id }) { a ->
                                 AlbumCard(album = a, onClick = { onOpenAlbum(a) })
+                            }
+                            if (hiddenBlockedCount > 0) {
+                                item(key = "blocked_hint", span = { GridItemSpan(maxLineSpan) }) {
+                                    Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
+                                        Text(
+                                            "已按你的设置隐藏 $hiddenBlockedCount 部（点击查看）",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.clickable { showBlocked = true }.padding(8.dp),
+                                        )
+                                    }
+                                }
                             }
                             item(key = "end_marker", span = { GridItemSpan(maxLineSpan) }) {
                                 EndOfList()

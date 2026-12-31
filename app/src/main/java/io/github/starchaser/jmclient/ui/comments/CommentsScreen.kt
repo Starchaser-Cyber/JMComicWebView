@@ -262,10 +262,22 @@ fun CommentsScreen(
                 }
                 else -> LazyColumn(state = listState, contentPadding = PaddingValues(vertical = 8.dp)) {
                     items(comments, key = { it.id }) { c ->
+                        val likedSet = store.likedCommentIds()
                         CommentRow(
                             comment = c,
+                            initialLiked = c.id in likedSet || c.isLiked,
                             onReply = { replyTo = c },
-                            onLike = { /* 点赞接口不稳定，暂只本地反馈 */ },
+                            onLike = { newLiked ->
+                                // 乐观更新已生效，后台提交到站点，失败回滚
+                                store.setCommentLiked(c.id, newLiked)
+                                scope.launch {
+                                    val ok = runCatching { repo.likeComment(albumId, c.id) }.getOrDefault(false)
+                                    if (!ok) {
+                                        store.setCommentLiked(c.id, !newLiked)
+                                        errorText = "点赞暂未同步到站点（已恢复原状态）"
+                                    }
+                                }
+                            },
                         )
                     }
                     if (loadingMore) {
@@ -304,9 +316,14 @@ fun CommentsScreen(
 }
 
 @Composable
-private fun CommentRow(comment: Comment, onReply: () -> Unit, onLike: () -> Unit) {
-    var liked by remember(comment.isLiked) { mutableStateOf(comment.isLiked) }
-    var likeCount by remember(comment.likes) { mutableStateOf(comment.likes) }
+private fun CommentRow(
+    comment: Comment,
+    initialLiked: Boolean = comment.isLiked,
+    onReply: () -> Unit,
+    onLike: (Boolean) -> Unit = {},
+) {
+    var liked by remember(comment.id, initialLiked) { mutableStateOf(initialLiked) }
+    var likeCount by remember(comment.likes, initialLiked) { mutableStateOf(comment.likes) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -351,7 +368,7 @@ private fun CommentRow(comment: Comment, onReply: () -> Unit, onLike: () -> Unit
             Modifier.padding(start = 39.dp, top = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = { liked = !liked; likeCount = (likeCount + if (liked) 1 else -1).coerceAtLeast(0); onLike() }, modifier = Modifier.size(28.dp)) {
+            IconButton(onClick = { liked = !liked; likeCount = (likeCount + if (liked) 1 else -1).coerceAtLeast(0); onLike(liked) }, modifier = Modifier.size(28.dp)) {
                 Icon(
                     if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                     contentDescription = "点赞",
@@ -367,6 +384,23 @@ private fun CommentRow(comment: Comment, onReply: () -> Unit, onLike: () -> Unit
             Spacer(Modifier.width(12.dp))
             TextButton(onClick = onReply, contentPadding = PaddingValues(horizontal = 6.dp)) {
                 Text("回复", style = MaterialTheme.typography.labelSmall)
+            }
+        }
+        // 楼中楼回复缩进显示（A3）
+        if (comment.replies.isNotEmpty()) {
+            Column(Modifier.padding(start = 39.dp, top = 6.dp).fillMaxWidth()) {
+                comment.replies.take(10).forEach { r ->
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                    ) {
+                        Column(Modifier.padding(10.dp)) {
+                            Text("@${r.author}", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            Text(r.content, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                }
             }
         }
     }

@@ -132,6 +132,69 @@ class LocalStore(context: Context) {
 
     fun recordHistory(album: Album) {
         upsertHistory(album, moveToFront = true)
+        val now = System.currentTimeMillis()
+        val spMap = sp.all.filterKeys { it.startsWith("hist_ts_") }.mapNotNull { (k, v) -> (v as? Long)?.let { k.removePrefix("hist_ts_") to it } }.toMap().toMutableMap()
+        spMap[album.id] = now
+        // 清理已不在历史列表的孤儿时间戳
+        val validIds = history().map { it.id }.toSet()
+        val e = sp.edit()
+        spMap.filterKeys { it !in validIds }.keys.forEach { e.remove("hist_ts_$it") }
+        e.putLong("hist_ts_${album.id}", now).apply()
+    }
+
+    fun historyTimestamp(albumId: String): Long = sp.getLong("hist_ts_$albumId", 0L)
+
+    // ---------- 标签屏蔽（D1）：用户自己添加，默认空列表 ----------
+
+    fun blockedTags(): Set<String> = sp.getStringSet(KEY_BLOCKED_TAGS, emptySet()) ?: emptySet()
+
+    fun addBlockedTag(tag: String) {
+        val clean = tag.trim().removePrefix("#")
+        if (clean.isBlank()) return
+        val set = blockedTags().toMutableSet().apply { add(clean) }
+        sp.edit().putStringSet(KEY_BLOCKED_TAGS, set).apply()
+    }
+
+    fun removeBlockedTag(tag: String) {
+        val set = blockedTags().toMutableSet().apply { remove(tag) }
+        sp.edit().putStringSet(KEY_BLOCKED_TAGS, set).apply()
+    }
+
+    fun isBlockedAlbum(album: Album): Boolean {
+        val blocked = blockedTags()
+        if (blocked.isEmpty()) return false
+        val text = album.tags.joinToString(" ") + " " + album.title + " " + (album.author ?: "")
+        return blocked.any { b -> b.isNotBlank() && text.contains(b, ignoreCase = true) }
+    }
+
+    fun filterBlocked(list: List<Album>): List<Album> = list.filterNot { isBlockedAlbum(it) }
+
+    // ---------- 首页模块自定义（D4） ----------
+
+    /** 返回启用的分组 key 顺序，例如 ["latest","mv-t","mv-w","mv-m","tf-a","mv-a"] */
+    fun homeSectionOrder(): List<String> {
+        val default = listOf("latest", "mv-t", "mv-w", "mv-m", "tf-a", "mv-a")
+        val raw = sp.getString(KEY_HOME_ORDER, "") ?: ""
+        if (raw.isBlank()) return default
+        val parts = raw.split(",").filter { it in default }
+        return (parts + default.filter { it !in parts })
+    }
+
+    fun homeHiddenSections(): Set<String> =
+        sp.getStringSet(KEY_HOME_HIDDEN, emptySet()) ?: emptySet()
+
+    fun setHomeHiddenSections(hidden: Set<String>) {
+        sp.edit().putStringSet(KEY_HOME_HIDDEN, hidden).apply()
+    }
+
+    fun moveHomeSection(key: String, up: Boolean) {
+        val order = homeSectionOrder().toMutableList()
+        val idx = order.indexOf(key)
+        if (idx < 0) return
+        val target = if (up) idx - 1 else idx + 1
+        if (target !in order.indices) return
+        order[idx] = order[target]; order[target] = key
+        sp.edit().putString(KEY_HOME_ORDER, order.joinToString(",")).apply()
     }
 
     fun upsertHistory(album: Album, moveToFront: Boolean = false) {
@@ -172,7 +235,9 @@ class LocalStore(context: Context) {
     }
 
     fun clearHistory() {
-        sp.edit().remove(KEY_HIS).apply()
+        val e = sp.edit().remove(KEY_HIS)
+        sp.all.keys.filter { it.startsWith("hist_ts_") }.forEach { e.remove(it) }
+        e.apply()
         LibraryStore.publish()
     }
 
@@ -266,6 +331,13 @@ class LocalStore(context: Context) {
         get() = maxOf(CURRENT_AGREEMENT_VERSION, minAgreementVersionRemote)
 
     fun agreementRequired(): Boolean = agreementAcceptedVersion < effectiveAgreementVersion
+
+    fun likedCommentIds(): Set<String> = sp.getStringSet(KEY_LIKED_COMMENTS, emptySet()) ?: emptySet()
+    fun setCommentLiked(commentId: String, liked: Boolean) {
+        val cur = likedCommentIds().toMutableSet()
+        if (liked) cur.add(commentId) else cur.remove(commentId)
+        sp.edit().putStringSet(KEY_LIKED_COMMENTS, cur).apply()
+    }
 
     /** 已弹过窗的公告/推广 ID 集合（持久化 Set） */
     fun dismissedAnnouncementIds(): Set<String> =
@@ -460,10 +532,12 @@ class LocalStore(context: Context) {
     /** 全部分组名（不含「默认分组」，默认分组恒存在 id="0"） */
     fun customFolders(): List<String> {
         val raw = sp.getString(KEY_CUSTOM_FOLDERS, "") ?: ""
-        if (raw.isBlank()) return emptyList()
-        return runCatching {
+        val local = if (raw.isBlank()) emptyList() else runCatching {
             json.decodeFromString<List<String>>(raw).filter { it.isNotBlank() }.distinct()
         }.getOrDefault(emptyList())
+        // 合并云端同步下来的分组标签
+        val cloudLabels = visibleFavorites().mapNotNull { it.folderId }.filter { it.startsWith("云端·") }.distinct()
+        return (local + cloudLabels).distinct()
     }
 
     fun createFolder(name: String) {
@@ -582,5 +656,9 @@ class LocalStore(context: Context) {
         private const val KEY_DISMISSED_PROMO = "dismissed_promo_ids"
         private const val KEY_REDUCE_MOTION = "reduce_motion"
         private const val KEY_MIGRATED_27_1 = "reader_mode_migrated_27_1"
+        private const val KEY_LIKED_COMMENTS = "liked_comment_ids"
+        private const val KEY_BLOCKED_TAGS = "blocked_tags"
+        private const val KEY_HOME_ORDER = "home_section_order"
+        private const val KEY_HOME_HIDDEN = "home_hidden_sections"
     }
 }

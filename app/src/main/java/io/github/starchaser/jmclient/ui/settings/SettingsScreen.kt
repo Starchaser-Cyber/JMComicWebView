@@ -1,4 +1,5 @@
 package io.github.starchaser.jmclient.ui.settings
+import kotlinx.coroutines.launch
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -46,7 +47,7 @@ import io.github.starchaser.jmclient.data.net.JmHttp
 import io.github.starchaser.jmclient.data.repo.JmRepository
 import io.github.starchaser.jmclient.data.store.LocalStore
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     store: LocalStore,
@@ -74,6 +75,9 @@ fun SettingsScreen(
     var columns by remember { mutableIntStateOf(store.gridColumns) }
     var autoUpdate by remember { mutableStateOf(store.autoCheckUpdate) }
     var showAbout by remember { mutableStateOf(false) }
+    var speedTesting by remember { mutableStateOf(false) }
+    var speedResults by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    val scopeSpeed = androidx.compose.runtime.rememberCoroutineScope()
 
     Scaffold(
         topBar = {
@@ -337,6 +341,37 @@ fun SettingsScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = { onOpenWeb(repo.activeMirror) }) { Text("打开网页验证") }
                     TextButton(onClick = { JmHttp.clearCookies() }) { Text("清除 Cookie") }
+                    TextButton(onClick = {
+                        scopeSpeed.launch {
+                            speedTesting = true
+                            speedResults = repo.mirrors.associateWith { m ->
+                                val t0 = System.currentTimeMillis()
+                                runCatching {
+                                    val req = okhttp3.Request.Builder().url(m).header("User-Agent", JmHttp.UA).build()
+                                    JmHttp.client().newCall(req).execute().use { r -> r.code }
+                                }.getOrDefault(0).let { code ->
+                                    val ms = System.currentTimeMillis() - t0
+                                    if (code in 200..399) "${ms}ms" else "不可达"
+                                }
+                            }
+                            speedTesting = false
+                        }
+                    }) { Text(if (speedTesting) "测速中…" else "镜像测速") }
+                }
+                if (speedResults.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    speedResults.forEach { (m, res) ->
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(m, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+                            Text(res, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                            if (res.endsWith("ms")) {
+                                TextButton(onClick = {
+                                    repo.setMirror(m)
+                                    mirror = m
+                                }) { Text("切换") }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -352,6 +387,44 @@ fun SettingsScreen(
                     reduceMotion = it
                     store.reduceMotion = it
                     onThemeChanged()
+                }
+            }
+
+            // 标签屏蔽管理（D1 用户自己加）
+            var blockedSet by remember { mutableStateOf(store.blockedTags()) }
+            var newBlockWord by remember { mutableStateOf("") }
+            SectionTitle("标签屏蔽")
+            SettingCard {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = newBlockWord,
+                        onValueChange = { newBlockWord = it },
+                        placeholder = { Text("输入要屏蔽的标签或关键词") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = {
+                        if (newBlockWord.isNotBlank()) {
+                            store.addBlockedTag(newBlockWord)
+                            newBlockWord = ""
+                            blockedSet = store.blockedTags()
+                        }
+                    }) { Text("添加") }
+                }
+                if (blockedSet.isEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("当前没有屏蔽标签。详情页长按标签胶囊也可快速屏蔽。", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    Spacer(Modifier.height(8.dp))
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        blockedSet.forEach { tag ->
+                            FilterChip(
+                                selected = true,
+                                onClick = { store.removeBlockedTag(tag); blockedSet = store.blockedTags() },
+                                label = { Text("$tag ×", style = MaterialTheme.typography.labelSmall) },
+                            )
+                        }
+                    }
                 }
             }
 

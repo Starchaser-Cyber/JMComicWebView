@@ -3,6 +3,7 @@ package io.github.starchaser.jmclient.ui.detail
 import io.github.starchaser.jmclient.ui.component.JmCover
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -409,7 +410,7 @@ private fun DetailContent(
                 }
                 if (album.tagItems.isNotEmpty()) {
                     item {
-                        TagGroups(album.tagItems, onOpenTag)
+                        TagGroups(album.tagItems, onOpenTag, store)
                         Spacer(Modifier.height(16.dp))
                     }
                 } else if (album.tags.isNotEmpty()) {
@@ -562,26 +563,26 @@ private fun DetailContent(
             }
         }
 
-        // ── 相关推荐（任何标签页下都显示）──
+        // ── 相关推荐（任何标签页下都显示，支持换一批）──
         if (detail.recommend.isNotEmpty()) {
             item {
-                Text(
-                    "相关推荐",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                )
-            }
-            item {
+                var recSeed by remember(detail.album.id) { mutableStateOf(0) }
+                val shuffledRec = remember(detail.recommend, recSeed) {
+                    if (recSeed == 0) detail.recommend else detail.recommend.shuffled(java.util.Random(recSeed.toLong()))
+                }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("相关推荐", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Text("换一批", style = MaterialTheme.typography.labelLarge, color = LocalStatusColors.current.accentInk, modifier = Modifier.clickable { recSeed++ }.padding(8.dp))
+                }
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(3),
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.height((((detail.recommend.size + 2) / 3) * 244).dp),
+                    modifier = Modifier.height((((shuffledRec.size + 2) / 3) * 240).dp),
                     userScrollEnabled = false,
                 ) {
-                    items(detail.recommend, key = { it.id }) { a ->
+                    items(shuffledRec, key = { it.id }) { a ->
                         AlbumCard(album = a, onClick = { onOpenAlbum(a.id, a.title) })
                     }
                 }
@@ -637,7 +638,8 @@ private fun SelectableText(text: String, color: androidx.compose.ui.graphics.Col
  * 点击时把词条类型对应的搜索范围一起带过去（见 TagType.scope）。
  */
 @Composable
-private fun TagGroups(tagItems: List<TagItem>, onOpenTag: (String, String) -> Unit) {
+private fun TagGroups(tagItems: List<TagItem>, onOpenTag: (String, String) -> Unit, store: io.github.starchaser.jmclient.data.store.LocalStore? = null) {
+    val ctxTag = androidx.compose.ui.platform.LocalContext.current
     // 保持站点原顺序分组
     val groups = remember(tagItems) { tagItems.groupBy { it.type } }
     Column(Modifier.padding(horizontal = 16.dp)) {
@@ -654,7 +656,15 @@ private fun TagGroups(tagItems: List<TagItem>, onOpenTag: (String, String) -> Un
                     Surface(
                         shape = RoundedCornerShape(50),
                         color = MaterialTheme.colorScheme.secondaryContainer,
-                        onClick = { onOpenTag(t.query, type.scope) },
+                        modifier = Modifier.combinedClickable(
+                            onClick = { onOpenTag(t.query, type.scope) },
+                            onLongClick = {
+                                if (store != null) {
+                                    store.addBlockedTag(t.value)
+                                    android.widget.Toast.makeText(ctxTag, "已屏蔽标签「${t.value}」，可在设置中管理", android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                        ),
                     ) {
                         Text(
                             t.value,

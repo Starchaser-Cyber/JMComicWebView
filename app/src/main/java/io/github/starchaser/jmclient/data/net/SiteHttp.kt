@@ -29,6 +29,11 @@ class SiteHttp {
         mirrors = list
     }
 
+    /** 手动切换活跃镜像（同步更新图片防盗链 Referer） */
+    fun switchMirrorTo(target: String) {
+        if (target.isNotBlank()) switchMirror(target)
+    }
+
     // ---------- 信号异常 ----------
 
     class CloudflareSignal : IOException("cloudflare")

@@ -182,7 +182,10 @@ fun AccountScreen(
                             fontWeight = FontWeight.Bold,
                         )
                         Text(
-                            if (profile != null) "已登录站点账号" else "登录后可同步收藏与历史",
+                            if (profile != null) {
+                                val extra = listOfNotNull(profile?.level, profile?.score?.let { "JCoins $it" })
+                                if (extra.isNotEmpty()) extra.joinToString(" · ") else "已登录站点账号"
+                            } else "登录后可同步收藏与历史",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
