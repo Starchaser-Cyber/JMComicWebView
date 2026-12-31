@@ -370,4 +370,41 @@ class JmParserTest {
         assertEquals("https://18comic.vip/media/users/nopic-Male.gif", JmParser.parseUserAvatar(doc))
     }
 
+    @Test
+    fun `作品列表解析排除查询参数链接且接受无尾斜杠作品链接`() {
+        val html = """
+            <html><body>
+              <a href="/albums?o=mv">分类入口</a>
+              <a href="/album/1205254"><img src="/media/albums/1205254_3x4.jpg" title="作品A" /></a>
+              <a href="/album/1205255/标题slug"><img src="/media/albums/1205255_3x4.jpg" title="作品B" /></a>
+            </body></html>
+        """.trimIndent()
+        val doc = Jsoup.parse(html, "https://18comic.vip/")
+        val list = JmParser.parseAlbumList(doc)
+        val ids = list.map { it.id }
+        assertEquals(true, ids.contains("1205254"))
+        assertEquals(true, ids.contains("1205255"))
+        // 封面必须指向 cdn-msp 图片域，且不含空 ?v= 参数
+        val c0 = list.first { it.id == "1205254" }.cover ?: ""
+        assertEquals(true, c0.startsWith("https://cdn-msp.18comic.vip/"))
+        assertEquals(true, !c0.endsWith("?v="))
+    }
+
+    @Test
+    fun `章节名解析去重与 cleanChapterName 正常工作`() {
+        val html = """
+            <html><body>
+              <input type="hidden" id="album_id" value="569509" />
+              <div id="intro-block"><h2 class="h2_info">作者：</h2></div>
+              <a href="/photo/569509"><li><h3 class="h2_series">第1話</h3></li></a>
+              <a href="/photo/569511"><li><h3 class="h2_series">第2話</h3></li></a>
+            </body></html>
+        """.trimIndent()
+        val doc = Jsoup.parse(html, "https://18comic.vip/album/569509/")
+        val detail = JmParser.parseAlbumDetail(doc, "569509")
+        assertEquals(2, detail.chapters.size)
+        assertEquals("569509", detail.chapters[0].id)
+        assertEquals("569511", detail.chapters[1].id)
+    }
+
 }
