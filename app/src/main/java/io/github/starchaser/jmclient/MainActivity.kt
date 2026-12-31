@@ -29,6 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -87,7 +88,39 @@ class MainActivity : ComponentActivity() {
             val dynamic = remember(themeTick) { store.dynamicColor }
 
             JmTheme(mode = mode, dynamicColor = dynamic) {
-                AppRoot(repo = repo, store = store, onThemeChanged = { themeTick++ })
+                // 协议闸门：在 AppRoot 挂载前判断。未同意时连 PopupManager 都不创建，物理上保证零联网。
+                var acceptedVer by remember { mutableIntStateOf(store.agreementAcceptedVersion) }
+                val needGate = acceptedVer < store.effectiveAgreementVersion
+                if (needGate) {
+                    val agreementText = remember {
+                        runCatching {
+                            assets.open("agreement_v1.txt").bufferedReader().use { it.readText() }
+                        }.getOrDefault("用户协议加载失败，请稍后再试。")
+                    }
+                    io.github.starchaser.jmclient.ui.agreement.AgreementScreen(
+                        gateMode = true,
+                        initialText = agreementText,
+                        onAccept = {
+                            store.agreementAcceptedVersion = store.effectiveAgreementVersion
+                            store.agreementAcceptedAt = System.currentTimeMillis()
+                            acceptedVer = store.agreementAcceptedVersion
+                        },
+                        onDecline = {
+                            // 礼貌提示后彻底退出，不残留任何后台任务
+                            android.app.AlertDialog.Builder(this@MainActivity)
+                                .setTitle("需要同意协议")
+                                .setMessage("使用本软件需要同意《用户协议与隐私说明》（含禁止公开宣传约定）。若不同意，将退出软件。")
+                                .setPositiveButton("退出软件") { d, _ ->
+                                    d.dismiss()
+                                    this@MainActivity.finishAffinity()
+                                }
+                                .setNegativeButton("再看一下", null)
+                                .show()
+                        },
+                    )
+                } else {
+                    AppRoot(repo = repo, store = store, onThemeChanged = { themeTick++ })
+                }
             }
         }
     }
@@ -136,7 +169,8 @@ private fun AppRoot(
 
     // 通知中心：更新和公告会往这里写
     val notificationCenter = remember { NotificationCenter(store) }
-    var notifRefresh by remember { mutableIntStateOf(0) }
+    val notifItems by notificationCenter.items.collectAsState()
+    var notifRefresh by remember(notifItems) { mutableIntStateOf(notifItems.hashCode()) }
 
     // 更新/公告/推广弹窗管理器
     val popup = rememberPopupManager(
@@ -151,6 +185,16 @@ private fun AppRoot(
     LaunchedEffect(Unit) { popup.onAppStart() }
     // 公告每 5 分钟轮询一次（REQ-09）：后台改了公告不用重启 App 也能收到通知
     LaunchedEffect(Unit) { popup.startAnnouncementPolling() }
+    // 匿名统计：用户已同意协议且开关打开才调用（上报有 8 秒延迟与 12 小时节流）
+    LaunchedEffect(Unit) {
+        val ctx = appCtx.applicationContext
+        if (store.anonymousStatsEnabled && !store.agreementRequired()) {
+            io.github.starchaser.jmclient.data.stats.AnonymousStats.recordLaunchOnBoot(ctx)
+            io.github.starchaser.jmclient.data.stats.AnonymousStats.reportIfNeeded(
+                ctx, enabled = true, agreementAccepted = true,
+            )
+        }
+    }
 
     // 返回键：有页面栈先出栈，否则在非首页 tab 时回到首页 tab
     BackHandler(enabled = nav.canGoBack) { nav.pop() }
@@ -213,9 +257,8 @@ private fun AppRoot(
             )
 
             Route.Notifications -> {
-                val notifs = remember(notifRefresh) { notificationCenter.notifications() }
                 NotificationScreen(
-                    notifications = notifs,
+                    notifications = notifItems,
                     onBack = { nav.pop() },
                     onClick = { n ->
                         notificationCenter.markRead(n.id)
@@ -240,6 +283,9 @@ private fun AppRoot(
                     onClear = {
                         notificationCenter.clear()
                         notifRefresh++
+                    },
+                    onDeleteOne = { id ->
+                        notificationCenter.remove(id)
                     },
                 )
             }
@@ -380,7 +426,7 @@ private fun AppRoot(
 
             Route.Home, Route.Category, Route.Search, Route.Shelf, Route.Me -> {
                 // notifRefresh 作为 key，写入通知后重组时重新读未读数
-                val unread = remember(notifRefresh) { notificationCenter.unreadCount() }
+                val unread = notifItems.count { !it.read }
                 MainScaffold(
                     nav, repo, store, loginUrl, accountRefresh,
                     syncCoordinator = syncCoordinator,

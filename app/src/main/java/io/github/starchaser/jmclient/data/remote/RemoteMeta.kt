@@ -21,17 +21,25 @@ data class RemoteMeta(
     @SerialName("changelog") val changelog: List<String> = emptyList(),
     @SerialName("announcement") val announcement: Announcement? = null,
     @SerialName("promo") val promo: Promo? = null,
+    /** 后台可下发的最低用户协议版本；默认 1，日常发版不触发重签 */
+    @SerialName("minAgreementVersion") val minAgreementVersion: Int = 1,
 )
 
 @Serializable
 data class Announcement(
+    /** 后台生成的唯一不可变 ID（UUID）；为空时用内容指纹兼容旧公告 */
+    @SerialName("id") val id: String = "",
     @SerialName("title") val title: String = "",
     @SerialName("content") val content: String = "",
     @SerialName("link") val link: String = "",
+    /** info=仅进通知中心不弹窗；important=弹一次窗；urgent=重要提醒 */
+    @SerialName("level") val level: String = "important",
+    @SerialName("minVersionCode") val minVersionCode: Int = 0,
 )
 
 @Serializable
 data class Promo(
+    @SerialName("id") val id: String = "",
     @SerialName("enabled") val enabled: Boolean = false,
     @SerialName("title") val title: String = "",
     @SerialName("content") val content: String = "",

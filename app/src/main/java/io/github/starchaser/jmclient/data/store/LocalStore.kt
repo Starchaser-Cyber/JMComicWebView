@@ -17,6 +17,8 @@ class LocalStore(context: Context) {
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
+    val CURRENT_AGREEMENT_VERSION: Int = 1
+
     init {
         io.github.starchaser.jmclient.data.net.SessionStore.initialize(context)
         LibraryStore.initialize(this)
@@ -236,6 +238,51 @@ class LocalStore(context: Context) {
     var lastAnnouncementKey: String
         get() = sp.getString(KEY_LAST_ANNOUNCEMENT, "") ?: ""
         set(v) = sp.edit().putString(KEY_LAST_ANNOUNCEMENT, v).apply()
+
+    // ---------- 用户协议与隐私统计 ----------
+
+    var agreementAcceptedVersion: Int
+        get() = sp.getInt(KEY_AGREEMENT_VER, 0)
+        set(v) = sp.edit().putInt(KEY_AGREEMENT_VER, v).apply()
+
+    var agreementAcceptedAt: Long
+        get() = sp.getLong(KEY_AGREEMENT_TS, 0L)
+        set(v) = sp.edit().putLong(KEY_AGREEMENT_TS, v).apply()
+
+    /** 匿名启动统计默认开启；用户关闭后立即停止发送 */
+    var anonymousStatsEnabled: Boolean
+        get() = sp.getBoolean(KEY_ANON_STATS, true)
+        set(v) = sp.edit().putBoolean(KEY_ANON_STATS, v).apply()
+
+    var minAgreementVersionRemote: Int
+        get() = sp.getInt(KEY_MIN_AGREEMENT_REMOTE, 1)
+        set(v) = sp.edit().putInt(KEY_MIN_AGREEMENT_REMOTE, v.coerceAtLeast(1)).apply()
+
+    val effectiveAgreementVersion: Int
+        get() = maxOf(CURRENT_AGREEMENT_VERSION, minAgreementVersionRemote)
+
+    fun agreementRequired(): Boolean = agreementAcceptedVersion < effectiveAgreementVersion
+
+    /** 已弹过窗的公告/推广 ID 集合（持久化 Set） */
+    fun dismissedAnnouncementIds(): Set<String> =
+        sp.getStringSet(KEY_DISMISSED_ANN, emptySet()) ?: emptySet()
+
+    fun markAnnouncementDismissed(id: String) {
+        val cur = dismissedAnnouncementIds().toMutableSet()
+        cur.add(id)
+        // 上限 200 防无限膨胀
+        val trimmed = if (cur.size > 200) cur.toList().takeLast(150).toSet() else cur
+        sp.edit().putStringSet(KEY_DISMISSED_ANN, trimmed).apply()
+    }
+
+    fun dismissedPromoIds(): Set<String> =
+        sp.getStringSet(KEY_DISMISSED_PROMO, emptySet()) ?: emptySet()
+
+    fun markPromoDismissed(id: String) {
+        val cur = dismissedPromoIds().toMutableSet()
+        cur.add(id)
+        sp.edit().putStringSet(KEY_DISMISSED_PROMO, cur).apply()
+    }
 
     // ---------- 设置 ----------
     var themeMode: Int
@@ -494,5 +541,11 @@ class LocalStore(context: Context) {
         private const val KEY_NOTIFICATIONS = "notifications"
         private const val KEY_CUSTOM_FOLDERS = "custom_folders"
         private const val KEY_LAST_ANNOUNCEMENT = "last_announcement_key"
+        private const val KEY_AGREEMENT_VER = "agreement_accepted_version"
+        private const val KEY_AGREEMENT_TS = "agreement_accepted_at"
+        private const val KEY_ANON_STATS = "anonymous_stats_enabled"
+        private const val KEY_MIN_AGREEMENT_REMOTE = "min_agreement_version_remote"
+        private const val KEY_DISMISSED_ANN = "dismissed_announcement_ids"
+        private const val KEY_DISMISSED_PROMO = "dismissed_promo_ids"
     }
 }

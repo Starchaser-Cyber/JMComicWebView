@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.horizontalScroll
@@ -336,6 +337,68 @@ fun SettingsScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = { onOpenWeb(repo.activeMirror) }) { Text("打开网页验证") }
                     TextButton(onClick = { JmHttp.clearCookies() }) { Text("清除 Cookie") }
+                }
+            }
+
+            // 隐私与协议
+            var statsOn by remember { mutableStateOf(store.anonymousStatsEnabled) }
+            var showAgreementView by remember { mutableStateOf(false) }
+            SectionTitle("隐私与协议")
+            SettingCard {
+                SwitchRow(
+                    title = "匿名启动统计",
+                    subtitle = "仅统计启动次数与版本号，不含账号与浏览内容，可一键关闭",
+                    checked = statsOn,
+                ) {
+                    statsOn = it
+                    store.anonymousStatsEnabled = it
+                }
+                HorizontalDivider(Modifier.padding(vertical = 10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("用户协议与隐私说明", style = MaterialTheme.typography.bodyLarge)
+                    TextButton(onClick = { showAgreementView = true }) { Text("查看全文") }
+                }
+                Text(
+                    "请勿在任何地方公开宣传本软件或本仓库，否则仓库可能随时转为私有或删除。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+
+            if (showAgreementView) {
+                val text = remember {
+                    runCatching {
+                        repo.http.let {
+                            (io.github.starchaser.jmclient.data.net.JmHttp.appContext ?: return@runCatching "加载失败")
+                                .assets.open("agreement_v1.txt").bufferedReader().use { r -> r.readText() }
+                        }
+                    }.getOrDefault("协议文件读取失败")
+                }
+                androidx.compose.ui.window.Dialog(onDismissRequest = { showAgreementView = false }) {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier.fillMaxWidth().padding(8.dp),
+                    ) {
+                        Column(Modifier.padding(20.dp)) {
+                            Text("用户协议与隐私说明", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                text,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp)
+                                    .verticalScroll(rememberScrollState()),
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                TextButton(onClick = { showAgreementView = false }) { Text("关闭") }
+                            }
+                        }
+                    }
                 }
             }
 

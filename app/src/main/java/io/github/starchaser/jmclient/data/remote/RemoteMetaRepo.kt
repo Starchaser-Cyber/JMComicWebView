@@ -30,8 +30,15 @@ object RemoteMetaRepo {
     }
 
     suspend fun fetch(): RemoteMeta? = withContext(Dispatchers.IO) {
+        val metaUrl = if (io.github.starchaser.jmclient.BuildConfig.DEBUG) {
+            runCatching {
+                Class.forName("android.os.SystemProperties")
+                    .getMethod("get", String::class.java)
+                    .invoke(null, "debug.jm.meta.url") as? String
+            }.getOrNull().orEmpty().ifBlank { META_URL }
+        } else META_URL
         val req = Request.Builder()
-            .url(META_URL)
+            .url(metaUrl)
             .header("User-Agent", JmHttp.UA)
             .header("Accept", "application/json")
             // 绕开 CDN 缓存，保证改了 release-meta.json 后立刻生效
