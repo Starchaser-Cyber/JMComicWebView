@@ -174,7 +174,7 @@ fun LibraryScreen(
                 },
                 title = {
                     Column {
-                        Text("书架", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text("书架", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black)
                         Text(
                             "收藏 ${favorites.size} · 历史 ${history.size}",
                             style = MaterialTheme.typography.labelSmall,

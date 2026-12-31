@@ -1,8 +1,13 @@
 package io.github.starchaser.jmclient.ui.category
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+
+import androidx.compose.foundation.layout.Arrangement
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -102,7 +107,7 @@ fun CategoryScreen(
     val hotTags = st.hotTags
 
     // 筛选区折叠态，存 LocalStore 下次进页面保持
-    var collapsed by remember { mutableStateOf(store.categoryFiltersCollapsed) }
+    var showFilterSheet by remember { mutableStateOf(false) }
 
     // 滚动位置：ViewModel 存活期间保持，回退时恢复
     val gridState = rememberSaveable(
@@ -143,9 +148,22 @@ fun CategoryScreen(
                 title = {
                     Text(
                         "分类",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Black,
                     )
+                },
+                actions = {
+                    androidx.compose.material3.TextButton(
+                        onClick = { showFilterSheet = true },
+                        modifier = Modifier.padding(end = 8.dp),
+                    ) {
+                        Text(
+                            if (activeTag != null) "筛选 · 1" else "筛选",
+                            color = if (activeTag != null) MaterialTheme.colorScheme.primary
+                            else LocalStatusColors.current.accentInk,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface,
@@ -161,44 +179,10 @@ fun CategoryScreen(
             TagRow(SortOrder.entries, sort.label, sort) { vm.updateFilter(sort = it, activeTag = null) }
             TagRow(TimeRange.entries, range.label, range) { vm.updateFilter(range = it, activeTag = null) }
 
-            // ── 附加筛选（标签搜索）──
-            if (!collapsed) {
-                LabelText("附加筛选")
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(EXTRAS, key = { it.tag }) { ex ->
-                        TagChip(
-                            label = ex.label,
-                            selected = activeTag == ex.tag,
-                            bordered = true,
-                        ) { vm.updateFilter(activeTag = if (activeTag == ex.tag) null else ex.tag) }
-                    }
-                }
-            }
-
-            // ── 热门标签 ──
-            if (!collapsed && hotTags.isNotEmpty()) {
-                LabelText("熱門標籤")
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(hotTags, key = { it }) { t ->
-                        TagChip(
-                            label = "#$t",
-                            selected = activeTag == t,
-                            bordered = true,
-                        ) { vm.updateFilter(activeTag = if (activeTag == t) null else t) }
-                    }
-                }
-            }
-
-            // 选中标签时给一行提示，能取消
+            // 已选附加标签提示（L1 首屏只保留已生效条件，不占额外空间）
             activeTag?.let { tag ->
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -209,36 +193,11 @@ fun CategoryScreen(
                     )
                     Text(
                         "清除",
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelMedium,
                         color = LocalStatusColors.current.textTertiary,
                         modifier = Modifier.clickable { vm.updateFilter(activeTag = null) },
                     )
                 }
-            }
-
-            // 收起/展开开关
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        collapsed = !collapsed
-                        store.categoryFiltersCollapsed = collapsed
-                    }
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    if (collapsed) "展开全部筛选" else "收起筛选",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = LocalStatusColors.current.textTertiary,
-                )
-                Spacer(Modifier.width(4.dp))
-                Icon(
-                    if (collapsed) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
-                    contentDescription = if (collapsed) "展开筛选" else "收起筛选",
-                    tint = LocalStatusColors.current.textTertiary,
-                    modifier = Modifier.size(16.dp),
-                )
             }
 
             // ── 内容区：占满剩余空间，自己滚；下拉刷新是唯一的刷新入口 ──
@@ -280,6 +239,58 @@ fun CategoryScreen(
             }
         }
     }
+
+        // L2 渐进披露：高级筛选放进半屏 BottomSheet，首屏保持干净
+        if (showFilterSheet) {
+            androidx.compose.material3.ModalBottomSheet(
+                onDismissRequest = { showFilterSheet = false },
+                containerColor = MaterialTheme.colorScheme.surface,
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text("高级筛选与热门标签", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(4.dp))
+                    LabelText("附加筛选")
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(EXTRAS, key = { it.tag }) { ex ->
+                            TagChip(
+                                label = ex.label,
+                                selected = activeTag == ex.tag,
+                                bordered = true,
+                            ) { vm.updateFilter(activeTag = if (activeTag == ex.tag) null else ex.tag) }
+                        }
+                    }
+                    LabelText("熱門標籤")
+                    androidx.compose.foundation.lazy.LazyColumn(
+                        modifier = Modifier.heightIn(max = 260.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        val rows = hotTags.chunked(4)
+                        items(rows.size) { r ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                rows[r].forEach { t ->
+                                    TagChip(
+                                        label = "#$t",
+                                        selected = activeTag == t,
+                                        bordered = true,
+                                    ) { vm.updateFilter(activeTag = if (activeTag == t) null else t) }
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    androidx.compose.material3.Button(
+                        onClick = { showFilterSheet = false },
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                    ) { Text("完成", fontWeight = FontWeight.Bold) }
+                }
+            }
+        }
 }
 
 /**

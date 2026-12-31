@@ -86,19 +86,20 @@ private val AppShapes = Shapes(
 private val AppTypography = Typography().let { base ->
     // 中文界面下把字阶整体收一点，避免标题过大挤压两列网格
     base.copy(
-        displaySmall = base.displaySmall.copy(fontSize = 34.sp, lineHeight = 42.sp),
-        headlineLarge = base.headlineLarge.copy(fontSize = 30.sp, lineHeight = 38.sp),
-        headlineMedium = base.headlineMedium.copy(fontSize = 26.sp, lineHeight = 34.sp),
-        headlineSmall = base.headlineSmall.copy(fontSize = 22.sp, lineHeight = 30.sp),
-        titleLarge = base.titleLarge.copy(fontSize = 20.sp, lineHeight = 28.sp),
+        // 27.1 五级视觉字阶：页面标题 26 / 区块标题 18 / 正文 15 / 小标题 14 / 辅助说明 12
+        displaySmall = base.displaySmall.copy(fontSize = 32.sp, lineHeight = 40.sp),
+        headlineLarge = base.headlineLarge.copy(fontSize = 28.sp, lineHeight = 36.sp),
+        headlineMedium = base.headlineMedium.copy(fontSize = 26.sp, lineHeight = 34.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Black),
+        headlineSmall = base.headlineSmall.copy(fontSize = 22.sp, lineHeight = 30.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold),
+        titleLarge = base.titleLarge.copy(fontSize = 18.sp, lineHeight = 26.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
         titleMedium = base.titleMedium.copy(fontSize = 16.sp, lineHeight = 24.sp),
         titleSmall = base.titleSmall.copy(fontSize = 14.sp, lineHeight = 20.sp),
         bodyLarge = base.bodyLarge.copy(fontSize = 15.sp, lineHeight = 23.sp),
         bodyMedium = base.bodyMedium.copy(fontSize = 14.sp, lineHeight = 22.sp),
-        bodySmall = base.bodySmall.copy(fontSize = 12.sp, lineHeight = 18.sp),
-        labelLarge = base.labelLarge.copy(fontSize = 13.sp, lineHeight = 18.sp),
-        labelMedium = base.labelMedium.copy(fontSize = 11.sp, lineHeight = 16.sp),
-        labelSmall = base.labelSmall.copy(fontSize = 10.sp, lineHeight = 14.sp),
+        bodySmall = base.bodySmall.copy(fontSize = 12.5.sp, lineHeight = 19.sp),
+        labelLarge = base.labelLarge.copy(fontSize = 14.sp, lineHeight = 20.sp),
+        labelMedium = base.labelMedium.copy(fontSize = 12.5.sp, lineHeight = 18.sp),
+        labelSmall = base.labelSmall.copy(fontSize = 11.5.sp, lineHeight = 16.sp),
     )
 }
 

@@ -48,6 +48,7 @@ class CategoryViewModel(
     val state: StateFlow<CategoryState> = _state.asStateFlow()
 
     private var loadJob: Job? = null
+    private var moreJob: Job? = null
     private var hotTagsJob: Job? = null
 
     /** 快照键：四个筛选维度决定一份列表 */
@@ -56,7 +57,7 @@ class CategoryViewModel(
 
     /** 首次进入或筛选变更时加载 */
     fun load(force: Boolean = false) {
-        if (!force && _state.value.albums.isNotEmpty()) return
+        if (!force && (_state.value.albums.isNotEmpty() || _state.value.loading)) return
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             _state.update { it.copy(loading = true, error = null) }
@@ -79,8 +80,11 @@ class CategoryViewModel(
                 }
             } catch (e: RepoException) {
                 _state.update { it.copy(loading = false, error = e.error) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                _state.update { it.copy(loading = false, refreshing = false) }
+                throw e
             } catch (e: Exception) {
-                _state.update { it.copy(loading = false, error = AppError.Unknown(e.message)) }
+                _state.update { it.copy(loading = false, error = io.github.starchaser.jmclient.data.repo.ErrorMapper.map(e)) }
             }
         }
     }
@@ -107,17 +111,19 @@ class CategoryViewModel(
                 }
             } catch (e: RepoException) {
                 _state.update { it.copy(refreshing = false, error = e.error) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                _state.update { it.copy(refreshing = false) }
+                throw e
             } catch (e: Exception) {
-                _state.update { it.copy(refreshing = false, error = AppError.Unknown(e.message)) }
+                _state.update { it.copy(refreshing = false, error = io.github.starchaser.jmclient.data.repo.ErrorMapper.map(e)) }
             }
         }
     }
 
     /** 加载更多（追加） */
     fun loadMore() {
-        if (_state.value.loading || _state.value.page >= _state.value.totalPage) return
-        loadJob?.cancel()
-        loadJob = viewModelScope.launch {
+        if (_state.value.loading || _state.value.page >= _state.value.totalPage || moreJob?.isActive == true) return
+        moreJob = viewModelScope.launch {
             val nextPage = _state.value.page + 1
             try {
                 val r = with(_state.value) {

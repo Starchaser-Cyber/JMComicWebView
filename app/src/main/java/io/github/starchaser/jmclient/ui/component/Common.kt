@@ -28,6 +28,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -90,12 +93,25 @@ fun AlbumCard(
     onClick: () -> Unit,
     onCoverFailed: (() -> Unit)? = null,
 ) {
+    val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val reduceMotion = io.github.starchaser.jmclient.ui.theme.LocalReduceMotion.current
+    val scale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (isPressed && !reduceMotion) 0.96f else 1f,
+        animationSpec = io.github.starchaser.jmclient.ui.theme.MotionTokens.PressSpring,
+        label = "cardPress",
+    )
     Surface(
         onClick = onClick,
-        modifier = modifier,
-        // 对齐官方实测：卡片圆角 8dp、内边距 3dp（原来 16/6 太松散）
-        shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        interactionSource = interactionSource,
+        modifier = modifier.graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        },
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+        shadowElevation = 0.dp,
     ) {
         Column(Modifier.padding(3.dp)) {
             CoverFrame(

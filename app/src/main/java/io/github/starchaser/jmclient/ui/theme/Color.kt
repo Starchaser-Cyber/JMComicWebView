@@ -37,6 +37,8 @@ val AmberDeep = Color(0xFF4A3400)
 
 /** 暖灰阶：从 0（纯白）到 1000（近黑），带一点暖调避免死灰。 */
 val Warm0 = Color(0xFFFFFFFF)
+val WarmPaperBg = Color(0xFFF8F6F0)
+/** 27.1 暖纸画布色（比纯白柔一档，让白卡片自然浮出层级） */
 val Warm50 = Color(0xFFFCFAF6)
 val Warm100 = Color(0xFFF6F3EC)
 val Warm200 = Color(0xFFEDE9E0)
@@ -93,17 +95,17 @@ val LightColors = lightColorScheme(
     errorContainer = Color(0xFFFFDAD6),
     onErrorContainer = Color(0xFF410002),
 
-    background = Warm0,
+    background = WarmPaperBg,
     onBackground = TextPrimary,
-    surface = Warm0,
+    surface = WarmPaperBg,
     onSurface = TextPrimary,
     surfaceVariant = Warm100,
     onSurfaceVariant = TextSecondary,
 
-    // 容器阶梯：卡片比页面底色低一级，靠明度差而非描边分区
+    // 容器阶梯：暖纸画布 + 纯白卡片（卡片比画布亮一级，层级清晰干净）
     surfaceContainerLowest = Warm0,
-    surfaceContainerLow = Warm50,
-    surfaceContainer = Warm100,
+    surfaceContainerLow = Warm0,
+    surfaceContainer = Warm50,
     surfaceContainerHigh = Warm200,
     surfaceContainerHighest = Warm300,
     surfaceBright = Warm0,

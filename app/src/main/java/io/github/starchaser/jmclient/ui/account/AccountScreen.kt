@@ -114,7 +114,7 @@ fun AccountScreen(
         topBar = {
             TopAppBar(
                 windowInsets = WindowInsets(0, 0, 0, 0),
-                title = { Text("我的", fontWeight = FontWeight.Bold) },
+                title = { Text("我的", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black) },
                 navigationIcon = {
                     if (showBack) {
                         IconButton(onClick = onBack) {
