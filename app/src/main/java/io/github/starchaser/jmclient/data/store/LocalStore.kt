@@ -20,9 +20,12 @@ class LocalStore(context: Context) {
     val CURRENT_AGREEMENT_VERSION: Int = 1
 
     init {
-        applyMigration27_1()
+        // 主线程只做轻量布尔写入，不触发全表 JSON 反序列化（避免启动 ANR）
+        if (!sp.getBoolean(KEY_MIGRATED_27_1, false)) {
+            sp.edit().putInt(KEY_READER_MODE, 1).putBoolean(KEY_MIGRATED_27_1, true).apply()
+        }
         io.github.starchaser.jmclient.data.net.SessionStore.initialize(context)
-        LibraryStore.initialize(this)
+        // LibraryStore 由 AppRoot 启动后在后台 IO 协程异步初始化，绝不在主线程同步反序列化全表
     }
 
     // ---------- 收藏 ----------
@@ -311,10 +314,7 @@ class LocalStore(context: Context) {
     /**
      * 27.1 一次性阅读模式迁移：按方案定稿，老用户升级统一默认上下长条（只执行一次，之后用户手动改左右不会被覆盖）。
      */
-    fun applyMigration27_1() {
-        if (sp.getBoolean(KEY_MIGRATED_27_1, false)) return
-        sp.edit().putInt(KEY_READER_MODE, 1).putBoolean(KEY_MIGRATED_27_1, true).apply()
-    }
+    fun applyMigration27_1() { /* 已在 init 轻量执行 */ }
 
     var readerBackground: Int // 0=纸白 1=米黄 2=深灰 3=纯黑
         get() = sp.getInt(KEY_READER_BG, 2)
@@ -515,8 +515,27 @@ class LocalStore(context: Context) {
     }
 
     // ---------- 内部 ----------
+    // 内存缓存：相同 SharedPreferences 原始字符串不重复反序列化（冷启动与列表重组提速）
+    @Volatile private var favCacheRaw: String? = null
+    @Volatile private var favCacheVal: List<Album> = emptyList()
+    @Volatile private var hisCacheRaw: String? = null
+    @Volatile private var hisCacheVal: List<Album> = emptyList()
+
     private fun readAlbums(key: String): List<Album> {
-        val raw = sp.getString(key, null) ?: return emptyList()
+        val raw = sp.getString(key, null)
+        if (raw.isNullOrEmpty()) return emptyList()
+        if (key == KEY_FAV) {
+            if (raw == favCacheRaw) return favCacheVal
+            val v = runCatching { json.decodeFromString<List<Album>>(raw) }.getOrDefault(emptyList())
+            favCacheRaw = raw; favCacheVal = v
+            return v
+        }
+        if (key == KEY_HIS) {
+            if (raw == hisCacheRaw) return hisCacheVal
+            val v = runCatching { json.decodeFromString<List<Album>>(raw) }.getOrDefault(emptyList())
+            hisCacheRaw = raw; hisCacheVal = v
+            return v
+        }
         return runCatching { json.decodeFromString<List<Album>>(raw) }.getOrDefault(emptyList())
     }
 

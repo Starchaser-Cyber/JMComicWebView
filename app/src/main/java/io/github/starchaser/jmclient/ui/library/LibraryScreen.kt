@@ -64,6 +64,7 @@ fun LibraryScreen(
     initialTab: Int = 0,
     onBack: (() -> Unit)? = null,
     onOpenAlbum: (Album) -> Unit,
+    onOpenLocalChapter: ((chapterId: String, chapterName: String, albumId: String, albumTitle: String) -> Unit)? = null,
     syncEngine: io.github.starchaser.jmclient.data.sync.SyncEngine,
     syncCoordinator: io.github.starchaser.jmclient.data.sync.SyncCoordinator? = null,
 ) {
@@ -77,8 +78,8 @@ fun LibraryScreen(
     // 全局统一数据源：登录、同步、详情写历史后这里立即刷新
     val library by LibraryStore.state.collectAsState()
     val session by io.github.starchaser.jmclient.data.net.SessionStore.state.collectAsState()
-    val favorites = library.favorites
-    val history = library.history
+    val favorites = if (library.revision > 0L) library.favorites else remember(library.revision) { store.visibleFavorites() }
+    val history = if (library.revision > 0L) library.history else remember(library.revision) { store.history() }
     val downloads = library.downloads
     val pendingSync = remember(library) { store.pendingSyncCount() }
     val loggedIn = session.loggedIn ||
@@ -297,7 +298,14 @@ fun LibraryScreen(
                                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                                     modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                                 ) {
-                                    Column(Modifier.padding(14.dp)) {
+                                    Column(
+                                        Modifier
+                                            .padding(14.dp)
+                                            .fillMaxWidth()
+                                            .clickable(enabled = d.donePages > 0) {
+                                                onOpenLocalChapter?.invoke(d.chapterId, d.chapterName, d.albumId, d.albumTitle)
+                                            }
+                                    ) {
                                         Text(d.albumTitle, style = MaterialTheme.typography.bodyMedium)
                                         Spacer(Modifier.height(3.dp))
                                         Text(

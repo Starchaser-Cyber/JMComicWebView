@@ -19,15 +19,28 @@ object LibraryStore {
     private val mutable = MutableStateFlow(LibraryState())
     val state: StateFlow<LibraryState> = mutable.asStateFlow()
     @Volatile private var store: LocalStore? = null
+    private val initLock = Any()
+    @Volatile private var initialized = false
 
-    @Synchronized
-    fun initialize(localStore: LocalStore) {
-        if (store === localStore) return
-        store = localStore
-        publish()
+    suspend fun initializeAsync(localStore: LocalStore) {
+        val already = synchronized(initLock) {
+            if (initialized && store === localStore) true
+            else { store = localStore; false }
+        }
+        if (already) return
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            publishNow()
+            synchronized(initLock) { initialized = true }
+        }
     }
 
     fun publish() {
+        // 首次数据加载未完成时不发布空列表覆盖；就绪后才开始发布
+        if (!initialized && store != null) return
+        publishNow()
+    }
+
+    private fun publishNow() {
         val s = store ?: return
         mutable.value = LibraryState(
             favorites = s.favorites().filterNot { it.syncState == SyncState.PENDING_REMOVE },

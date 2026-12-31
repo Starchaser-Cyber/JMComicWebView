@@ -8,6 +8,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.GridView
@@ -188,7 +195,11 @@ private fun AppRoot(
         },
         onOpenLink = { url -> nav.push(Route.Web(url, "活动")) },
     )
-    LaunchedEffect(Unit) { popup.onAppStart() }
+    LaunchedEffect(Unit) {
+        // 首帧渲染后再初始化 LibraryStore（后台线程，不阻塞主线程启动）
+        io.github.starchaser.jmclient.data.store.LibraryStore.initializeAsync(store)
+        popup.onAppStart()
+    }
     // 公告每 5 分钟轮询一次（REQ-09）：后台改了公告不用重启 App 也能收到通知
     LaunchedEffect(Unit) { popup.startAnnouncementPolling() }
     // 匿名统计：用户已同意协议且开关打开才调用（上报有 8 秒延迟与 12 小时节流）
@@ -210,9 +221,31 @@ private fun AppRoot(
     val stateHolder = rememberSaveableStateHolder()
     nav.onEntryRemoved = { key -> stateHolder.removeState(key) }
 
+    val reduceMotion = io.github.starchaser.jmclient.ui.theme.LocalReduceMotion.current
     Box(Modifier.fillMaxSize()) {
-        stateHolder.SaveableStateProvider(nav.currentKey) {
-        when (val r = current) {
+        androidx.compose.animation.SharedTransitionLayout(Modifier.fillMaxSize()) {
+            val sharedScope: androidx.compose.animation.SharedTransitionScope = this
+            androidx.compose.animation.AnimatedContent(
+                targetState = current,
+                transitionSpec = {
+                    val fromTab = initialState is Route.Home || initialState is Route.Category || initialState is Route.Search || initialState is Route.Shelf || initialState is Route.Me
+                    val toTab = targetState is Route.Home || targetState is Route.Category || targetState is Route.Search || targetState is Route.Shelf || targetState is Route.Me
+                    if (reduceMotion || (fromTab && toTab)) {
+                        fadeIn(animationSpec = tween(120)) togetherWith fadeOut(animationSpec = tween(100))
+                    } else {
+                        (fadeIn(animationSpec = spring(dampingRatio = 0.86f, stiffness = 340f)) + scaleIn(animationSpec = spring(dampingRatio = 0.86f, stiffness = 340f), initialScale = 0.985f)) togetherWith fadeOut(animationSpec = tween(120))
+                    }
+                },
+                label = "routeTransition",
+            ) { targetRoute ->
+                val branchKey = nav.keyForRoute(targetRoute)
+                val isActiveBranch = (targetRoute == current)
+                io.github.starchaser.jmclient.ui.motion.SharedMotionProvider(
+                    sharedScope = if (isActiveBranch) sharedScope else null,
+                    animScope = this@AnimatedContent,
+                ) {
+                    stateHolder.SaveableStateProvider(branchKey) {
+                        when (val r = targetRoute) {
             is Route.Detail -> DetailScreen(
                 albumId = r.albumId,
                 fallbackTitle = r.title,
@@ -438,6 +471,9 @@ private fun AppRoot(
                     syncCoordinator = syncCoordinator,
                     unreadCount = unread,
                 )
+                    }
+                    }
+                }
             }
         }
         }

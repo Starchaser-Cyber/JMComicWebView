@@ -62,6 +62,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -236,7 +237,7 @@ private fun DetailContent(
                     url = album.cover,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = io.github.starchaser.jmclient.ui.motion.albumCoverSharedElementOrSelf(Modifier.fillMaxSize(), album.id),
                 )
                 // 自下而上的暗化渐变：保证叠在图上的白字可读
                 Box(
@@ -279,6 +280,7 @@ private fun DetailContent(
 
         // ── 全宽琥珀主按钮 ──
         item {
+          StaggerOnce(album.id, delayMs = 85) {
             val target = when {
                 lastChapter != null -> detail.chapters.firstOrNull { it.id == lastChapter.first }
                 else -> null
@@ -308,10 +310,12 @@ private fun DetailContent(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+          }
         }
 
         // ── 三个标签页 ──
         item {
+          StaggerOnce(album.id, delayMs = 115) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(24.dp),
@@ -351,12 +355,14 @@ private fun DetailContent(
                     .height(1.dp)
                     .background(LocalStatusColors.current.hairline)
             )
+          }
         }
 
         when (tab) {
             // ── 介绍：统计 + 車號 + 简介 ──
             0 -> {
                 item {
+                  StaggerOnce(album.id, delayMs = 145) {
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -370,6 +376,7 @@ private fun DetailContent(
                         StatCell("${detail.recommend.size}", "推薦")
                         StatCell(if (album.isLiked) "已讚" else "未讚", "狀態")
                     }
+                  }
                 }
                 item {
                     Column(Modifier.padding(horizontal = 16.dp)) {
@@ -684,4 +691,32 @@ private fun FlowTags(tags: List<String>, onOpenTag: (String) -> Unit) {
             }
         }
     }
+}
+
+
+/** 错峰入场动画：只在首次进入详情时按延迟播放一次，返回保位不重播；开启减少动画时直接显示 */
+@Composable
+private fun StaggerOnce(albumId: String, delayMs: Int, content: @Composable () -> Unit) {
+    val reduce = io.github.starchaser.jmclient.ui.theme.LocalReduceMotion.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var visible by remember(albumId) { mutableStateOf(reduce) }
+    LaunchedEffect(albumId) {
+        if (!reduce) {
+            kotlinx.coroutines.delay(delayMs.toLong())
+            visible = true
+        }
+    }
+    val alpha by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = if (reduce) androidx.compose.animation.core.tween(80)
+        else androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 380f),
+        label = "staggerAlpha",
+    )
+    val ty by androidx.compose.animation.core.animateDpAsState(
+        targetValue = if (visible) 0.dp else 8.dp,
+        animationSpec = if (reduce) androidx.compose.animation.core.tween(80)
+        else androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 380f),
+        label = "staggerOffset",
+    )
+    Box(Modifier.graphicsLayer { this.alpha = alpha; translationY = ty.toPx() }) { content() }
 }

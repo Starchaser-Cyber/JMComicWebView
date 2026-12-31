@@ -101,7 +101,9 @@ fun AlbumCard(
             CoverFrame(
                 url = album.cover,
                 description = album.title,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .io_sharedCoverModifier(album.id),
                 category = album.category,
                 categoryColor = album.categoryColor,
                 onError = onCoverFailed,
@@ -536,3 +538,9 @@ fun SectionHeader(
 /** 强调色文字：白底上用压暗琥珀，夜间用纯琥珀。 */
 @Composable
 fun accentInkColor(): Color = LocalStatusColors.current.accentInk
+
+
+/** 给封面套上共享元素 modifier（无共享 scope 或开启减少动画时原样返回） */
+@Composable
+private fun Modifier.io_sharedCoverModifier(albumId: String): Modifier =
+    io.github.starchaser.jmclient.ui.motion.albumCoverSharedElementOrSelf(this, albumId)

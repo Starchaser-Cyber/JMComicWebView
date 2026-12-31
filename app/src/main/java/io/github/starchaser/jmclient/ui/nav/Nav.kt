@@ -41,6 +41,7 @@ sealed interface Route {
         val chapterName: String,
         val albumId: String,
         val albumTitle: String = "",
+        val localOffline: Boolean = false,
     ) : Route
     data class Web(val url: String, val title: String, val isLogin: Boolean = false) : Route
     data class Comments(val albumId: String, val title: String) : Route
@@ -84,6 +85,33 @@ class NavController {
     var onEntryRemoved: ((String) -> Unit)? = null
 
     val current: Route get() = stack.lastOrNull()?.route ?: tabRoute(tab)
+
+    /** 为 AnimatedContent 分支计算稳定保位 key（与栈顶 currentKey 一致） */
+    fun keyForRoute(r: Route): String {
+        stack.lastOrNull { it.route == r }?.let { return "entry_${it.id}" }
+        // 退场动画分支的旧页面可能刚出栈：给它独立稳定的非 tab key，绝不回落到 tab key 冲突
+        val isTab = r is Route.Home || r is Route.Category || r is Route.Search || r is Route.Shelf || r is Route.Me
+        if (isTab) return "tab_${r.javaClass.simpleName}"
+        return "route_${r.toString().hashCode()}"
+    }
+
+    /** 判断该路由是否为当前可见顶层路由（后台转场中或保位分支返回 false，不挂共享 key） */
+    fun isCurrentRoute(r: Route): Boolean = current == r
+
+    /** 根据保位 key 获取对应路由 */
+    fun routeForKey(key: String): Route {
+        if (key.startsWith("tab_")) {
+            return when (key.removePrefix("tab_")) {
+                "Category" -> Route.Category
+                "Search" -> Route.Search
+                "Shelf" -> Route.Shelf
+                "Me" -> Route.Me
+                else -> Route.Home
+            }
+        }
+        val id = key.removePrefix("entry_").toLongOrNull()
+        return stack.lastOrNull { it.id == id }?.route ?: current
+    }
     val canGoBack: Boolean get() = stack.isNotEmpty()
     val depth: Int get() = stack.size
 

@@ -282,6 +282,19 @@ object JmImage {
         aid: String,
         maxWidth: Int = 1080,
     ): Bitmap? {
+        // 本地离线文件直接解码，不走网络
+        if (url.startsWith("file://")) {
+            val f = java.io.File(java.net.URI(url))
+            if (!f.exists()) return null
+            return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    val opts = android.graphics.BitmapFactory.Options().apply {
+                        inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+                    }
+                    android.graphics.BitmapFactory.decodeFile(f.absolutePath, opts)
+                }.getOrNull()
+            }
+        }
         cacheGet(url)?.let { return it }
         val deferred = synchronized(inFlightLock) {
             inFlight[url] ?: loadScope.async {
