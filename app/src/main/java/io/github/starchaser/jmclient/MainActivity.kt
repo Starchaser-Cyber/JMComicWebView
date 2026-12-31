@@ -85,8 +85,13 @@ class MainActivity : ComponentActivity() {
                     else -> ThemeMode.System
                 }
             }
+            var reduceMotionTick by remember { mutableIntStateOf(0) }
             val dynamic = remember(themeTick) { store.dynamicColor }
+            val reduceMotion = remember(themeTick, reduceMotionTick) { store.reduceMotion }
 
+            androidx.compose.runtime.CompositionLocalProvider(
+                io.github.starchaser.jmclient.ui.theme.LocalReduceMotion provides reduceMotion,
+            ) {
             JmTheme(mode = mode, dynamicColor = dynamic) {
                 // 协议闸门：在 AppRoot 挂载前判断。未同意时连 PopupManager 都不创建，物理上保证零联网。
                 var acceptedVer by remember { mutableIntStateOf(store.agreementAcceptedVersion) }
@@ -121,6 +126,7 @@ class MainActivity : ComponentActivity() {
                 } else {
                     AppRoot(repo = repo, store = store, onThemeChanged = { themeTick++ })
                 }
+            }
             }
         }
     }

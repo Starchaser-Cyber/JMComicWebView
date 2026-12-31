@@ -56,14 +56,18 @@ object JmParser {
 
             val img = a.selectFirst("img") ?: a.parent()?.selectFirst("img")
             // 排除导航图标 / 占位图
-            val srcAttr = when {
-                img == null -> null
-                img.attr("data-src").isNotBlank() && !img.attr("data-src").contains("blank.jpg") -> "data-src"
-                img.attr("data-original").isNotBlank() && !img.attr("data-original").contains("blank.jpg") -> "data-original"
-                else -> "src"
+            val imgEl = a.selectFirst("img") ?: a.parent()?.selectFirst("img")
+            val rawSrc = imgEl?.let { el ->
+                sequenceOf("data-src", "data-original", "src")
+                    .map { k -> el.attr(k).trim() }
+                    .firstOrNull { v -> v.isNotBlank() && !v.contains("blank.jpg") && !v.contains("phicon") && !v.endsWith(".svg") }
             }
-            val srcRaw = (srcAttr?.let { img?.attr(it) } ?: "").trim().takeIf {
-                it.isNotBlank() && !it.contains("blank.jpg") && !it.contains("phicon") && !it.endsWith(".svg")
+            val srcRaw = rawSrc
+            val srcAttr = when {
+                imgEl == null || srcRaw == null -> "src"
+                imgEl.attr("data-src") == srcRaw -> "data-src"
+                imgEl.attr("data-original") == srcRaw -> "data-original"
+                else -> "src"
             }
             if (result.containsKey(id)) continue
             if (srcRaw == null && img != null) continue

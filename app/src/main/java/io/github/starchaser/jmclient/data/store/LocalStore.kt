@@ -20,6 +20,7 @@ class LocalStore(context: Context) {
     val CURRENT_AGREEMENT_VERSION: Int = 1
 
     init {
+        applyMigration27_1()
         io.github.starchaser.jmclient.data.net.SessionStore.initialize(context)
         LibraryStore.initialize(this)
     }
@@ -298,9 +299,22 @@ class LocalStore(context: Context) {
         get() = sp.getBoolean(KEY_DYNAMIC, false)
         set(v) = sp.edit().putBoolean(KEY_DYNAMIC, v).apply()
 
-    var readerMode: Int // 0=左右翻页 1=上下滚动
-        get() = sp.getInt(KEY_READER_MODE, 0)
+    var readerMode: Int // 0=左右翻页 1=上下连续长条（27.1 起默认）
+        get() = sp.getInt(KEY_READER_MODE, 1)
         set(v) = sp.edit().putInt(KEY_READER_MODE, v).apply()
+
+    /** 减少动画：开启后共享元素转场、弹簧缩放全部降级为短淡入 */
+    var reduceMotion: Boolean
+        get() = sp.getBoolean(KEY_REDUCE_MOTION, false)
+        set(v) = sp.edit().putBoolean(KEY_REDUCE_MOTION, v).apply()
+
+    /**
+     * 27.1 一次性阅读模式迁移：按方案定稿，老用户升级统一默认上下长条（只执行一次，之后用户手动改左右不会被覆盖）。
+     */
+    fun applyMigration27_1() {
+        if (sp.getBoolean(KEY_MIGRATED_27_1, false)) return
+        sp.edit().putInt(KEY_READER_MODE, 1).putBoolean(KEY_MIGRATED_27_1, true).apply()
+    }
 
     var readerBackground: Int // 0=纸白 1=米黄 2=深灰 3=纯黑
         get() = sp.getInt(KEY_READER_BG, 2)
@@ -547,5 +561,7 @@ class LocalStore(context: Context) {
         private const val KEY_MIN_AGREEMENT_REMOTE = "min_agreement_version_remote"
         private const val KEY_DISMISSED_ANN = "dismissed_announcement_ids"
         private const val KEY_DISMISSED_PROMO = "dismissed_promo_ids"
+        private const val KEY_REDUCE_MOTION = "reduce_motion"
+        private const val KEY_MIGRATED_27_1 = "reader_mode_migrated_27_1"
     }
 }

@@ -340,6 +340,21 @@ fun SettingsScreen(
                 }
             }
 
+            // 无障碍与动效
+            var reduceMotion by remember { mutableStateOf(store.reduceMotion) }
+            SectionTitle("动效")
+            SettingCard {
+                SwitchRow(
+                    title = "减少动画",
+                    subtitle = "关闭弹簧与转场动效，只保留快速淡入淡出",
+                    checked = reduceMotion,
+                ) {
+                    reduceMotion = it
+                    store.reduceMotion = it
+                    onThemeChanged()
+                }
+            }
+
             // 隐私与协议
             var statsOn by remember { mutableStateOf(store.anonymousStatsEnabled) }
             var showAgreementView by remember { mutableStateOf(false) }

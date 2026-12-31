@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -109,7 +110,7 @@ fun ReaderScreen(
         lifecycleOwner.lifecycle.addObserver(obs)
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
-    val readerMode = remember(settingsTick) { store.readerMode }
+    var readerMode by remember { mutableIntStateOf(store.readerMode) }
     val bg = readerBg(remember(settingsTick) { store.readerBackground })
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
@@ -272,6 +273,21 @@ fun ReaderScreen(
                             color = Color.White.copy(alpha = 0.7f),
                         )
                     }
+                    // 一键切换「上下连续 / 左右翻页」并立即生效
+                    IconButton(
+                        onClick = {
+                            val next = if (readerMode == 1) 0 else 1
+                            readerMode = next
+                            store.readerMode = next
+                        }
+                    ) {
+                        Text(
+                            if (readerMode == 1) "横" else "竖",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
                     IconButton(
                         onClick = {
                             images?.let { im ->
@@ -428,7 +444,7 @@ private fun VerticalReader(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(vertical = 2.dp),
+        contentPadding = PaddingValues(0.dp),
     ) {
         itemsIndexed(urls, key = { _, url -> url }) { idx, url ->
             Box(
