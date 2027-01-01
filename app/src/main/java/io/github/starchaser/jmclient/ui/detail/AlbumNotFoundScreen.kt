@@ -59,7 +59,7 @@ fun AlbumNotFoundScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    containerColor = MaterialTheme.colorScheme.surface,
                 ),
             )
         },
@@ -99,7 +99,7 @@ fun AlbumNotFoundScreen(
                 // 主动作：把编号当关键词搜（保留 1.1 的兜底能力，但不再是静默的）
                 Button(
                     onClick = { onSearchByKeyword("JM$albumId") },
-                    shape = RoundedCornerShape(14.dp),
+                    shape = MaterialTheme.shapes.medium,
                     contentPadding = PaddingValues(horizontal = 24.dp, vertical = 13.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -111,7 +111,7 @@ fun AlbumNotFoundScreen(
 
                 OutlinedButton(
                     onClick = onBack,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = MaterialTheme.shapes.medium,
                     contentPadding = PaddingValues(horizontal = 24.dp, vertical = 13.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {

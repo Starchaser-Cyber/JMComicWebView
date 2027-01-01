@@ -3,104 +3,122 @@ package io.github.starchaser.jmclient.ui.theme
 import android.app.Activity
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 
 /** 主题模式：跟随系统 / 强制深色 / 强制浅色 */
 enum class ThemeMode { System, Light, Dark }
 
 /**
- * 语义色槽。
- *
- * material3 的 colorScheme 没有「成功/警告/信息」这三个位置，
- * 直接在业务代码里写死色值会让夜间模式漏改。
- * 统一走这里，切换主题时自动跟随。
+ * MaterialTheme.colorScheme 之外的辅助语义槽。
+ * 所有槽位都从当前 ColorScheme 映射，避免业务写死颜色导致深色漏改。
  */
 data class StatusColors(
-    val positive: androidx.compose.ui.graphics.Color,
-    val caution: androidx.compose.ui.graphics.Color,
-    val info: androidx.compose.ui.graphics.Color,
-    /** 强调色文字（白底上的琥珀字） */
-    val accentInk: androidx.compose.ui.graphics.Color,
-    /** 强调色浅底（选中项背景） */
-    val accentWash: androidx.compose.ui.graphics.Color,
-    /** 文字三级 */
-    val textTertiary: androidx.compose.ui.graphics.Color,
-    /** 分隔线 */
-    val hairline: androidx.compose.ui.graphics.Color,
+    val positive: Color,
+    val caution: Color,
+    val info: Color,
+    val accentInk: Color,
+    val accentWash: Color,
+    val textTertiary: Color,
+    val hairline: Color,
 )
 
-val LocalStatusColors = staticCompositionLocalOf {
-    StatusColors(
-        positive = Positive,
-        caution = Caution,
-        info = Info,
-        accentInk = AmberInk,
-        accentWash = AmberWash,
-        textTertiary = TextTertiary,
-        hairline = Warm200,
+private fun statusColorsFor(dark: Boolean): StatusColors {
+    val s = if (dark) DarkColors else LightColors
+    return StatusColors(
+        positive = if (dark) PositiveDark else Positive,
+        caution = if (dark) CautionDark else Caution,
+        info = if (dark) InfoDark else Info,
+        accentInk = s.primary,
+        accentWash = s.primaryContainer,
+        textTertiary = s.onSurfaceVariant,
+        hairline = s.outlineVariant,
     )
 }
 
-private val LightStatus = StatusColors(
-    positive = Positive,
-    caution = Caution,
-    info = Info,
-    accentInk = AmberInk,
-    accentWash = AmberWash,
-    textTertiary = TextTertiary,
-    hairline = Warm200,
-)
+val LocalStatusColors = staticCompositionLocalOf { statusColorsFor(false) }
 
-private val DarkStatus = StatusColors(
-    positive = PositiveDark,
-    caution = CautionDark,
-    info = InfoDark,
-    accentInk = Amber,
-    accentWash = AmberDeep,
-    textTertiary = TextTertiaryDark,
-    hairline = Warm900,
-)
-
-/** 圆角刻度：卡片 16，控件 12，芯片 8，封面内角 12。 */
+/** Material 3 形状刻度：extraSmall 4 / small 8 / medium 12 / large 16 / extraLarge 28 */
 private val AppShapes = Shapes(
-    extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(6.dp),
-    small = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
-    medium = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-    large = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
-    extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(26.dp),
+    extraSmall = RoundedCornerShape(4.dp),
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(28.dp),
 )
 
-private val AppTypography = Typography().let { base ->
-    // 中文界面下把字阶整体收一点，避免标题过大挤压两列网格
-    base.copy(
-        // 27.1 五级视觉字阶：页面标题 26 / 区块标题 18 / 正文 15 / 小标题 14 / 辅助说明 12
-        displaySmall = base.displaySmall.copy(fontSize = 32.sp, lineHeight = 40.sp),
-        headlineLarge = base.headlineLarge.copy(fontSize = 28.sp, lineHeight = 36.sp),
-        headlineMedium = base.headlineMedium.copy(fontSize = 26.sp, lineHeight = 34.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Black),
-        headlineSmall = base.headlineSmall.copy(fontSize = 22.sp, lineHeight = 30.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold),
-        titleLarge = base.titleLarge.copy(fontSize = 18.sp, lineHeight = 26.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
-        titleMedium = base.titleMedium.copy(fontSize = 16.sp, lineHeight = 24.sp),
-        titleSmall = base.titleSmall.copy(fontSize = 14.sp, lineHeight = 20.sp),
-        bodyLarge = base.bodyLarge.copy(fontSize = 15.sp, lineHeight = 23.sp),
-        bodyMedium = base.bodyMedium.copy(fontSize = 14.sp, lineHeight = 22.sp),
-        bodySmall = base.bodySmall.copy(fontSize = 12.5.sp, lineHeight = 19.sp),
-        labelLarge = base.labelLarge.copy(fontSize = 14.sp, lineHeight = 20.sp),
-        labelMedium = base.labelMedium.copy(fontSize = 12.5.sp, lineHeight = 18.sp),
-        labelSmall = base.labelSmall.copy(fontSize = 11.5.sp, lineHeight = 16.sp),
-    )
+/** Material 3 基线 15 档字阶（Roboto + 系统中文字体回退） */
+private val AppTypography = Typography()
+
+private val ReaderDarkColors = darkColorScheme(
+    primary = Color(0xFFF5BF48),
+    onPrimary = Color(0xFF3F2E00),
+    primaryContainer = Color(0xFF614500),
+    onPrimaryContainer = Color(0xFFFFDEA6),
+    secondary = Color(0xFFD6C5A5),
+    onSecondary = Color(0xFF3A301A),
+    secondaryContainer = Color(0xFF524630),
+    onSecondaryContainer = Color(0xFFF3E1BE),
+    tertiary = Color(0xFFB4CCC0),
+    onTertiary = Color(0xFF1E3529),
+    tertiaryContainer = Color(0xFF344D3F),
+    onTertiaryContainer = Color(0xFFD0E8D5),
+    error = Color(0xFFFFB4AB),
+    onError = Color(0xFF690005),
+    errorContainer = Color(0xFF93000A),
+    onErrorContainer = Color(0xFFFFDAD6),
+    surface = Color(0xFF14110B),
+    onSurface = Color(0xFFEFE9DD),
+    surfaceVariant = Color(0xFF4B4336),
+    onSurfaceVariant = Color(0xFFBDB3A2),
+    surfaceContainerLowest = Color(0xFF0D0B07),
+    surfaceContainerLow = Color(0xFF15120D),
+    surfaceContainer = Color(0xFF1C1811),
+    surfaceContainerHigh = Color(0xFF2A2519),
+    surfaceContainerHighest = Color(0xFF383125),
+    background = Color(0xFF070604),
+    onBackground = Color(0xFFEFE9DD),
+    surfaceBright = Color(0xFF383125),
+    surfaceDim = Color(0xFF070604),
+    outline = Color(0xFF978D7E),
+    outlineVariant = Color(0xFF4B4336),
+    inverseSurface = Color(0xFFEFE9DD),
+    inverseOnSurface = Color(0xFF322E26),
+    inversePrimary = Color(0xFF7A5A00),
+    surfaceTint = Color(0xFFF5BF48),
+    scrim = Color(0xFF000000),
+)
+
+/**
+ * 阅读器弹层专用主题（纯黑琥珀深色方案），
+ * 保证阅读设置/目录里的 FilterChip、Switch、Slider 等 M3 组件选中态与暗色背景匹配。
+ */
+@Composable
+fun ReaderTheme(content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalStatusColors provides statusColorsFor(true)) {
+        MaterialTheme(
+            colorScheme = ReaderDarkColors,
+            typography = AppTypography,
+            shapes = AppShapes,
+            content = content,
+        )
+    }
 }
 
 @Composable
@@ -134,7 +152,7 @@ fun JmTheme(
     }
 
     CompositionLocalProvider(
-        LocalStatusColors provides if (dark) DarkStatus else LightStatus
+        LocalStatusColors provides statusColorsFor(dark)
     ) {
         MaterialTheme(
             colorScheme = scheme,

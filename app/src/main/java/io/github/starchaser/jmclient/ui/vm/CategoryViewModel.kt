@@ -149,13 +149,18 @@ class CategoryViewModel(
         sort: SortOrder? = null,
         range: TimeRange? = null,
         activeTag: String? = null,
+        clearTag: Boolean = false,
     ) {
         _state.update {
             it.copy(
                 type = type ?: it.type,
                 sort = sort ?: it.sort,
                 range = range ?: it.range,
-                activeTag = activeTag ?: it.activeTag,
+                activeTag = when {
+                    clearTag -> null
+                    activeTag != null -> activeTag
+                    else -> it.activeTag
+                },
                 // 筛选变更时清空列表和位置，重新加载
                 albums = emptyList(),
                 page = 1,

@@ -1,5 +1,4 @@
 package io.github.starchaser.jmclient.ui.settings
-import kotlinx.coroutines.launch
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,19 +10,31 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -36,17 +47,22 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.starchaser.jmclient.data.cache.CacheManager
 import io.github.starchaser.jmclient.data.cache.CacheTier
 import io.github.starchaser.jmclient.data.net.JmHttp
 import io.github.starchaser.jmclient.data.repo.JmRepository
 import io.github.starchaser.jmclient.data.store.LocalStore
+import kotlinx.coroutines.launch
 
+/**
+ * 设置页（Material 3）：分组小标题 + surfaceContainerLow 分组卡 + ListItem 式行 + Switch/SegmentedButton。
+ */
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
@@ -65,11 +81,11 @@ fun SettingsScreen(
     var cacheTier by remember { mutableStateOf(CacheTier.of(store.cacheTier)) }
     var usedBytes by remember { mutableLongStateOf(CacheManager.usedBytes()) }
 
-    // 阅读/下载/显示
     var readerMode by remember { mutableIntStateOf(store.readerMode) }
     var quality by remember { mutableIntStateOf(store.imageQuality) }
     var preload by remember { mutableStateOf(store.preloadNextChapter) }
     var keepOn by remember { mutableStateOf(store.keepScreenOn) }
+    var twoFingerSave by remember { mutableStateOf(store.twoFingerSaveEnabled) }
     var wifiOnly by remember { mutableStateOf(store.wifiOnlyDownload) }
     var dlParallel by remember { mutableIntStateOf(store.downloadParallel) }
     var columns by remember { mutableIntStateOf(store.gridColumns) }
@@ -77,20 +93,18 @@ fun SettingsScreen(
     var showAbout by remember { mutableStateOf(false) }
     var speedTesting by remember { mutableStateOf(false) }
     var speedResults by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    val scopeSpeed = androidx.compose.runtime.rememberCoroutineScope()
+    val scopeSpeed = rememberCoroutineScope()
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("设置", fontWeight = FontWeight.Bold) },
+                title = { Text("设置", style = MaterialTheme.typography.titleLarge) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                ),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
             )
         },
         containerColor = MaterialTheme.colorScheme.surface,
@@ -100,54 +114,35 @@ fun SettingsScreen(
                 .padding(pad)
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
+                .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             // 外观
             SectionTitle("外观")
             SettingCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("主题", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "跟随系统 / 浅色 / 深色",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                Text("主题模式", style = MaterialTheme.typography.bodyLarge)
+                Spacer(Modifier.height(10.dp))
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    listOf("浅色", "深色", "跟随系统").forEachIndexed { idx, label ->
+                        val m = idx // 0 浅色 / 1 深色 / 2 跟随系统；store.themeMode: 1=Light, 2=Dark, 0=System
+                        val storeVal = when (idx) { 0 -> 1; 1 -> 2; else -> 0 }
+                        val sel = themeMode == storeVal
+                        SegmentedButton(
+                            selected = sel,
+                            onClick = { themeMode = storeVal; store.themeMode = storeVal; onThemeChanged() },
+                            shape = SegmentedButtonDefaults.itemShape(idx, 3),
+                            icon = { if (sel) Icon(Icons.Default.Check, null, Modifier.size(18.dp)) },
+                        ) { Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1) }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("跟随系统", "浅色", "深色").forEachIndexed { i, label ->
-                        FilterChip(
-                            selected = themeMode == i,
-                            onClick = {
-                                themeMode = i
-                                store.themeMode = i
-                                onThemeChanged()
-                            },
-                            label = { Text(label, style = MaterialTheme.typography.labelMedium) },
-                        )
-                    }
+                Spacer(Modifier.height(12.dp))
+                SwitchRow("动态取色（Material You）", "Android 12+ 使用系统壁纸生成的配色方案", dynamic) {
+                    dynamic = it; store.dynamicColor = it; onThemeChanged()
                 }
-                Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("动态取色", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "Android 12+ 用系统壁纸配色",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(
-                        checked = dynamic,
-                        onCheckedChange = {
-                            dynamic = it
-                            store.dynamicColor = it
-                            onThemeChanged()
-                        },
-                    )
+                HorizontalDivider(Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                SwitchRow("减少动画", "关闭弹簧与转场动效，保留快速反馈", store.reduceMotion) {
+                    store.reduceMotion = it
+                    onThemeChanged()
                 }
             }
 
@@ -155,93 +150,173 @@ fun SettingsScreen(
             SectionTitle("阅读")
             SettingCard {
                 Text("翻页方式", style = MaterialTheme.typography.bodyLarge)
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("左右翻页", "上下滚动").forEachIndexed { i, label ->
-                        FilterChip(
-                            selected = readerMode == i,
-                            onClick = { readerMode = i; store.readerMode = i },
-                            label = { Text(label, style = MaterialTheme.typography.labelMedium) },
-                        )
+                Spacer(Modifier.height(8.dp))
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    listOf("左右翻页" to 0, "上下连续长条" to 1).forEachIndexed { idx, pair ->
+                        val (label, modeVal) = pair
+                        val sel = readerMode == modeVal
+                        SegmentedButton(
+                            selected = sel,
+                            onClick = { readerMode = modeVal; store.readerMode = modeVal },
+                            shape = SegmentedButtonDefaults.itemShape(idx, 2),
+                            icon = { if (sel) Icon(Icons.Default.Check, null, Modifier.size(18.dp)) },
+                        ) { Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1) }
                     }
                 }
-                HorizontalDivider(Modifier.padding(vertical = 12.dp))
+                Spacer(Modifier.height(14.dp))
                 Text("图片清晰度", style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    "原图更清晰但更占内存，长图多时建议标清",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(6.dp))
+                Text("原图更清晰但占内存更高，长图较多建议高清", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("标清", "高清", "原图").forEachIndexed { i, label ->
                         FilterChip(
                             selected = quality == i,
                             onClick = { quality = i; store.imageQuality = i },
                             label = { Text(label, style = MaterialTheme.typography.labelMedium) },
+                            leadingIcon = if (quality == i) ({ Icon(Icons.Default.Check, null, Modifier.size(16.dp)) }) else null,
                         )
                     }
                 }
-                HorizontalDivider(Modifier.padding(vertical = 12.dp))
-                Text("背景", style = MaterialTheme.typography.bodyLarge)
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(12.dp))
+                Text("阅读背景", style = MaterialTheme.typography.bodyLarge)
+                Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("纸白", "米黄", "深灰", "纯黑").forEachIndexed { i, label ->
                         FilterChip(
                             selected = readerBg == i,
                             onClick = { readerBg = i; store.readerBackground = i },
                             label = { Text(label, style = MaterialTheme.typography.labelMedium) },
+                            leadingIcon = if (readerBg == i) ({ Icon(Icons.Default.Check, null, Modifier.size(16.dp)) }) else null,
                         )
                     }
                 }
-                HorizontalDivider(Modifier.padding(vertical = 12.dp))
+                HorizontalDivider(Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
                 SwitchRow("预载下一章", "提前加载，翻章更顺滑", preload) {
                     preload = it; store.preloadNextChapter = it
                 }
-                Spacer(Modifier.height(10.dp))
-                SwitchRow("屏幕常亮", "阅读时防止锁屏", keepOn) {
+                Spacer(Modifier.height(8.dp))
+                SwitchRow("屏幕常亮", "阅读时防止自动锁屏", keepOn) {
                     keepOn = it; store.keepScreenOn = it
                 }
+                Spacer(Modifier.height(8.dp))
+                SwitchRow("双指点击保存当前页", "默认关闭；开启后双指轻点即可保存当前页到相册", twoFingerSave) {
+                    twoFingerSave = it; store.twoFingerSaveEnabled = it
+                }
+            }
+
+            // 显示
+            SectionTitle("显示")
+            SettingCard {
+                Text("列表每行列数", style = MaterialTheme.typography.bodyLarge)
+                Text("分类、搜索与榜单页的封面列数", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    (2..4).forEach { n ->
+                        FilterChip(
+                            selected = columns == n,
+                            onClick = { columns = n; store.gridColumns = n },
+                            label = { Text("$n 列", style = MaterialTheme.typography.labelMedium) },
+                            leadingIcon = if (columns == n) ({ Icon(Icons.Default.Check, null, Modifier.size(16.dp)) }) else null,
+                        )
+                    }
+                }
+            }
+
+            // 标签屏蔽
+            SectionTitle("标签屏蔽")
+            var blockedSet by remember { mutableStateOf(store.blockedTags()) }
+            var newBlockWord by remember { mutableStateOf("") }
+            SettingCard {
+                Text("添加屏蔽标签", style = MaterialTheme.typography.bodyLarge)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = newBlockWord,
+                        onValueChange = { newBlockWord = it },
+                        placeholder = { Text("输入要屏蔽的标签") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Button(onClick = {
+                        val w = newBlockWord.trim()
+                        if (w.isNotEmpty()) {
+                            store.addBlockedTag(w)
+                            newBlockWord = ""
+                            blockedSet = store.blockedTags()
+                        }
+                    }) { Text("添加") }
+                }
+                Spacer(Modifier.height(8.dp))
+                if (blockedSet.isEmpty()) {
+                    Text("当前没有屏蔽标签。详情页长按标签也可快速屏蔽。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        blockedSet.forEach { tag ->
+                            FilterChip(
+                                selected = true,
+                                onClick = { store.removeBlockedTag(tag); blockedSet = store.blockedTags() },
+                                label = { Text(tag) },
+                                trailingIcon = { Icon(Icons.Default.Close, contentDescription = "移除屏蔽 $tag", modifier = Modifier.size(16.dp)) },
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 隐私与协议
+            SectionTitle("隐私与协议")
+            var statsOn by remember { mutableStateOf(store.anonymousStatsEnabled) }
+            var showAgreementView by remember { mutableStateOf(false) }
+            SettingCard {
+                SwitchRow("匿名启动统计", "仅统计启动次数与版本号，不含账号与浏览内容，可随时关闭", statsOn) {
+                    statsOn = it; store.anonymousStatsEnabled = it
+                }
+                HorizontalDivider(Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                Surface(onClick = { showAgreementView = true }, color = androidx.compose.ui.graphics.Color.Transparent) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("用户协议与隐私说明", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "请勿在任何公开渠道宣传本软件或本仓库，否则仓库可能随时转为私有或删除。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+
+            if (showAgreementView) {
+                val text = remember {
+                    runCatching {
+                        val app = JmHttp.appContext ?: return@runCatching "加载失败"
+                        app.assets.open("agreement_v1.txt").bufferedReader().use { it.readText() }
+                    }.getOrDefault("协议文件读取失败")
+                }
+                AlertDialog(
+                    onDismissRequest = { showAgreementView = false },
+                    title = { Text("用户协议与隐私说明", style = MaterialTheme.typography.headlineSmall) },
+                    text = {
+                        Text(
+                            text,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                        )
+                    },
+                    confirmButton = { TextButton(onClick = { showAgreementView = false }) { Text("关闭") } },
+                )
             }
 
             // 缓存
             SectionTitle("缓存")
             SettingCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("页面缓存", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "已用 ${CacheManager.formatSize(usedBytes)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(
-                        checked = cacheOn,
-                        onCheckedChange = {
-                            cacheOn = it
-                            store.cacheEnabled = it
-                            CacheManager.setEnabled(it)
-                        },
-                    )
+                SwitchRow("页面缓存", "已用 ${CacheManager.formatSize(usedBytes)}", cacheOn) {
+                    cacheOn = it; store.cacheEnabled = it; CacheManager.setEnabled(it)
                 }
                 Spacer(Modifier.height(10.dp))
-                // REQ-08 说明：档位只管磁盘预算与手动清理，
-                // 不影响「本次运行不淘汰」；下次启动照样清上一次。
-                Text(
-                    "本次运行期间不淘汰缓存，滑走再滑回不会重新加载。" +
-                        "上一次的缓存在下次打开 App 时自动清除。",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(10.dp))
                 Text("磁盘占用上限", style = MaterialTheme.typography.bodyLarge)
-                Spacer(Modifier.height(6.dp))
-                // 五档在 360dp 宽度下放不进一行，改成横向可滚
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
+                Spacer(Modifier.height(8.dp))
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     CacheTier.entries.forEach { tier ->
                         FilterChip(
                             selected = cacheTier == tier,
@@ -251,79 +326,33 @@ fun SettingsScreen(
                                 CacheManager.applyTier(tier)
                                 usedBytes = CacheManager.usedBytes()
                             },
-                            label = { Text(tier.label, style = MaterialTheme.typography.labelSmall) },
+                            label = { Text(tier.label, style = MaterialTheme.typography.labelMedium) },
                         )
                     }
                 }
-                Spacer(Modifier.height(10.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    TextButton(onClick = {
-                        CacheManager.clearAll()
-                        usedBytes = CacheManager.usedBytes()
-                    }) { Text("立即清除缓存") }
-                    Text(
-                        if (cacheTier == CacheTier.UNLIMITED) "不按预算裁剪" else "",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(onClick = { CacheManager.clearAll(); usedBytes = CacheManager.usedBytes() }) {
+                    Text("立即清除缓存")
                 }
             }
 
             // 下载
             SectionTitle("下载")
             SettingCard {
-                SwitchRow("仅 Wi-Fi 下载", "关闭后可用移动数据", wifiOnly) {
+                SwitchRow("仅 Wi-Fi 下载", "关闭后可用移动数据下载", wifiOnly) {
                     wifiOnly = it; store.wifiOnlyDownload = it
                 }
-                HorizontalDivider(Modifier.padding(vertical = 12.dp))
+                Spacer(Modifier.height(10.dp))
                 Text("同时下载章节数", style = MaterialTheme.typography.bodyLarge)
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     (1..4).forEach { n ->
                         FilterChip(
                             selected = dlParallel == n,
                             onClick = { dlParallel = n; store.downloadParallel = n },
-                            label = { Text("$n", style = MaterialTheme.typography.labelMedium) },
+                            label = { Text("$n 话", style = MaterialTheme.typography.labelMedium) },
                         )
                     }
-                }
-            }
-
-            // 显示
-            SectionTitle("显示")
-            SettingCard {
-                Text("列表列数", style = MaterialTheme.typography.bodyLarge)
-                Text("分类和搜索页每行列出的封面数", style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    (2..4).forEach { n ->
-                        FilterChip(
-                            selected = columns == n,
-                            onClick = { columns = n; store.gridColumns = n },
-                            label = { Text("$n 列", style = MaterialTheme.typography.labelMedium) },
-                        )
-                    }
-                }
-            }
-
-            // 更新
-            SectionTitle("更新")
-            SettingCard {
-                SwitchRow("启动时检查更新", "有新版本时提示下载", autoUpdate) {
-                    autoUpdate = it; store.autoCheckUpdate = it
-                }
-                HorizontalDivider(Modifier.padding(vertical = 12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text("检查更新", style = MaterialTheme.typography.bodyLarge)
-                    TextButton(onClick = onCheckUpdate) { Text("立即检查") }
                 }
             }
 
@@ -331,15 +360,10 @@ fun SettingsScreen(
             SectionTitle("网络")
             SettingCard {
                 Text("当前线路", style = MaterialTheme.typography.bodyLarge)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    mirror,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Text(mirror, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { onOpenWeb(repo.activeMirror) }) { Text("打开网页验证") }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { onOpenWeb(repo.activeMirror) }) { Text("网页验证") }
                     TextButton(onClick = { JmHttp.clearCookies() }) { Text("清除 Cookie") }
                     TextButton(onClick = {
                         scopeSpeed.launch {
@@ -358,190 +382,60 @@ fun SettingsScreen(
                         }
                     }) { Text(if (speedTesting) "测速中…" else "镜像测速") }
                 }
-                if (speedResults.isNotEmpty()) {
-                    Spacer(Modifier.height(8.dp))
-                    speedResults.forEach { (m, res) ->
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(m, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
-                            Text(res, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                            if (res.endsWith("ms")) {
-                                TextButton(onClick = {
-                                    repo.setMirror(m)
-                                    mirror = m
-                                }) { Text("切换") }
-                            }
+                speedResults.forEach { (m, res) ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(m, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(res, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        if (res.endsWith("ms")) {
+                            TextButton(onClick = { repo.setMirror(m); mirror = m }) { Text("切换") }
                         }
                     }
                 }
             }
 
-            // 无障碍与动效
-            var reduceMotion by remember { mutableStateOf(store.reduceMotion) }
-            SectionTitle("动效")
+            // 更新与关于
+            SectionTitle("更新与关于")
             SettingCard {
-                SwitchRow(
-                    title = "减少动画",
-                    subtitle = "关闭弹簧与转场动效，只保留快速淡入淡出",
-                    checked = reduceMotion,
-                ) {
-                    reduceMotion = it
-                    store.reduceMotion = it
-                    onThemeChanged()
+                SwitchRow("启动时检查更新", "有新版本时提示下载", autoUpdate) {
+                    autoUpdate = it; store.autoCheckUpdate = it
                 }
-            }
-
-            // 标签屏蔽管理（D1 用户自己加）
-            var blockedSet by remember { mutableStateOf(store.blockedTags()) }
-            var newBlockWord by remember { mutableStateOf("") }
-            SectionTitle("标签屏蔽")
-            SettingCard {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    androidx.compose.material3.OutlinedTextField(
-                        value = newBlockWord,
-                        onValueChange = { newBlockWord = it },
-                        placeholder = { Text("输入要屏蔽的标签或关键词") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = {
-                        if (newBlockWord.isNotBlank()) {
-                            store.addBlockedTag(newBlockWord)
-                            newBlockWord = ""
-                            blockedSet = store.blockedTags()
-                        }
-                    }) { Text("添加") }
-                }
-                if (blockedSet.isEmpty()) {
-                    Spacer(Modifier.height(8.dp))
-                    Text("当前没有屏蔽标签。详情页长按标签胶囊也可快速屏蔽。", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    Spacer(Modifier.height(8.dp))
-                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        blockedSet.forEach { tag ->
-                            FilterChip(
-                                selected = true,
-                                onClick = { store.removeBlockedTag(tag); blockedSet = store.blockedTags() },
-                                label = { Text("$tag ×", style = MaterialTheme.typography.labelSmall) },
-                            )
-                        }
+                HorizontalDivider(Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                Surface(onClick = onCheckUpdate, color = androidx.compose.ui.graphics.Color.Transparent) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("检查更新", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                        Text("立即检查", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                     }
                 }
-            }
-
-            // 隐私与协议
-            var statsOn by remember { mutableStateOf(store.anonymousStatsEnabled) }
-            var showAgreementView by remember { mutableStateOf(false) }
-            SectionTitle("隐私与协议")
-            SettingCard {
-                SwitchRow(
-                    title = "匿名启动统计",
-                    subtitle = "仅统计启动次数与版本号，不含账号与浏览内容，可一键关闭",
-                    checked = statsOn,
-                ) {
-                    statsOn = it
-                    store.anonymousStatsEnabled = it
-                }
-                HorizontalDivider(Modifier.padding(vertical = 10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text("用户协议与隐私说明", style = MaterialTheme.typography.bodyLarge)
-                    TextButton(onClick = { showAgreementView = true }) { Text("查看全文") }
-                }
-                Text(
-                    "请勿在任何地方公开宣传本软件或本仓库，否则仓库可能随时转为私有或删除。",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-
-            if (showAgreementView) {
-                val text = remember {
-                    runCatching {
-                        repo.http.let {
-                            (io.github.starchaser.jmclient.data.net.JmHttp.appContext ?: return@runCatching "加载失败")
-                                .assets.open("agreement_v1.txt").bufferedReader().use { r -> r.readText() }
-                        }
-                    }.getOrDefault("协议文件读取失败")
-                }
-                androidx.compose.ui.window.Dialog(onDismissRequest = { showAgreementView = false }) {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        modifier = Modifier.fillMaxWidth().padding(8.dp),
-                    ) {
-                        Column(Modifier.padding(20.dp)) {
-                            Text("用户协议与隐私说明", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
-                            Spacer(Modifier.height(12.dp))
-                            Text(
-                                text,
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp)
-                                    .verticalScroll(rememberScrollState()),
-                            )
-                            Spacer(Modifier.height(12.dp))
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                TextButton(onClick = { showAgreementView = false }) { Text("关闭") }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 关于
-            SectionTitle("关于")
-            SettingCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column {
-                        Text("JMComic+ ${io.github.starchaser.jmclient.BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "版本 ${io.github.starchaser.jmclient.BuildConfig.VERSION_CODE} · GPL-3.0 开源",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    TextButton(onClick = { showAbout = !showAbout }) {
-                        Text(if (showAbout) "收起" else "详情")
-                    }
-                }
+                HorizontalDivider(Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                Text("JMComic+ ${io.github.starchaser.jmclient.BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleSmall)
+                Text("versionCode ${io.github.starchaser.jmclient.BuildConfig.VERSION_CODE} · 年号.自由小版本命名 · GPL-3.0 开源", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(8.dp))
+                TextButton(onClick = { showAbout = !showAbout }) { Text(if (showAbout) "收起说明" else "关于本软件") }
                 if (showAbout) {
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(4.dp))
                     Text(
-                        "JMComic+ 是禁漫天堂的第三方安卓客户端，无广告、轻量化。\n" +
-                        "与站点无隶属关系，内容版权归原站与作者所有。\n" +
-                        "本项目以 GPL-3.0 协议开源，源码见 GitHub 仓库 JMComicWebView。",
-                        style = MaterialTheme.typography.labelSmall,
+                        "JMComic+ 是禁漫天堂的第三方安卓客户端，无广告、轻量化。\n与站点无隶属关系，内容版权归原站与作者所有。\n本项目以 GPL-3.0 协议开源。",
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
 
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(32.dp))
         }
     }
 }
 
+
 @Composable
-private fun SwitchRow(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onChange: (Boolean) -> Unit,
-) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
+private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Switch(checked = checked, onCheckedChange = onChange)
     }
@@ -553,18 +447,17 @@ private fun SectionTitle(text: String) {
         text,
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.primary,
-        fontWeight = FontWeight.Bold,
-        modifier = Modifier.padding(top = 6.dp, start = 4.dp),
+        modifier = Modifier.padding(top = 14.dp, start = 4.dp, bottom = 2.dp),
     )
 }
 
 @Composable
 private fun SettingCard(content: @Composable () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.padding(14.dp)) { content() }
+        Column(Modifier.padding(16.dp)) { content() }
     }
 }

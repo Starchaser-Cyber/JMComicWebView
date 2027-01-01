@@ -164,7 +164,8 @@ data class HomeSection(
 ) {
     /** 该分组「查看更多」的基础路径（不含 page，分页由仓库统一拼接） */
     val morePath: String get() = when (key) {
-        "latest" -> ""
+        // 「最近更新」在站点上对应最新发布 o=mr，不能用「最多观看」兜底
+        "latest" -> "/albums?o=mr"
         "mv-t" -> "/albums?o=mv&t=t"
         "mv-w" -> "/albums?o=mv&t=w"
         "mv-m" -> "/albums?o=mv&t=m"
@@ -173,8 +174,8 @@ data class HomeSection(
         else -> ""
     }
 
-    /** 该分组是否支持翻页（首页「最近更新」没有分页参数） */
-    val pageable: Boolean get() = key != "latest"
+    /** 该分组是否支持翻页（/albums?o=mr 与 /albums?o=xx&t=xx 均支持 &page=N） */
+    val pageable: Boolean get() = morePath.isNotBlank()
 }
 
 /** 搜索结果页 */
@@ -182,6 +183,8 @@ data class SearchResult(
     val albums: List<Album>,
     val totalPage: Int = 1,
     val currentPage: Int = 1,
+    /** 非空表示当期上榜作品过少、列表已并入更宽时间窗的热门作品，展示给用户看的说明 */
+    val note: String = "",
 )
 
 /** 搜索范围：作品 / 作者 / 标签 / 角色 / 站点 */

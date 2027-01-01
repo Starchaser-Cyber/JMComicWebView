@@ -28,7 +28,7 @@ fun UpdateDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(20.dp),
+        shape = MaterialTheme.shapes.extraLarge,
         title = {
             Text(
                 if (progress != null && error == null) "正在下载更新" else "发现新版本",
@@ -91,7 +91,7 @@ fun InstallReadyDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(20.dp),
+        shape = MaterialTheme.shapes.extraLarge,
         title = { Text("下载完成", fontWeight = FontWeight.Bold) },
         text = {
             Text("${meta.versionName} 已下载并校验通过，现在安装吗？系统可能要求授权安装未知应用。")

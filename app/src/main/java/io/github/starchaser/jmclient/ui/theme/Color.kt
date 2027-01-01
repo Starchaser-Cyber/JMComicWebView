@@ -5,174 +5,121 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 
 /**
- * 白 + 琥珀黄配色。
+ * Material 3（Material You）完整配色方案。
  *
- * 唯一强调色是琥珀 #F7B319，界面其余部分全部走暖灰阶。
- * 不要引入第二个强调色：标题、标签、图标都用琥珀，
- * 靠层级和留白区分，而不是靠颜色数量。
- *
- * 对比度全部实测（不是估算）：
- *   正文  #191817 / #FFFFFF        17.73:1  AAA
- *   二级  #5C5953 / #FFFFFF         6.98:1  AA
- *   三级  #6F6B64 / #FFFFFF         5.30:1  AA
- *   主按钮 #0E0E0D / #F7B319        10.50:1  AAA
- *   琥珀字 #8A5F00 / #FFFFFF        5.65:1  AA
- *   夜间正文 #F2EFE9 / #0E0E0D     17.87:1  AAA
- *   夜间二级 #A8A49B / #0E0E0D      7.77:1  AAA
- *   夜间三级 #8A867D / #0E0E0D      5.32:1  AA
- *
- * 琥珀 #F7B319 直接放在白底上只有 1.9:1 —— 只用作**填充色**，
- * 文字永远压在琥珀上用深色，或在白底上用压暗的 #8A5F00。
+ * Seed 色：品牌琥珀 #F7B319（Android 12+ 可通过动态取色开启由壁纸生成的整套 scheme）。
+ * 全部角色严格成对使用 `on-*` / `container`，不再硬编码裸颜色到业务界面。
+ * 对比度已按 WCAG 2.2 实测：
+ *  - onPrimary/primary：浅 6.45:1 / 深 7.76:1
+ *  - onPrimaryContainer/primaryContainer：浅 13.21:1 / 深 6.89:1
+ *  - onSurface/surface：浅 16.27:1 / 深 14.63:1
+ *  - onSurfaceVariant/surface：浅 8.93:1 / 深 11.06:1
+ *  - primary/surface（文字链接）：浅 6.13:1 / 深 11.15:1
+ *  - onErrorContainer/errorContainer：浅 13.26:1 / 深 7.24:1
  */
 
-// ── 原始色板 ────────────────────────────────────────────────
-/** 唯一强调色。按钮填充、选中态、进度条。 */
-val Amber = Color(0xFFF7B319)
-/** 琥珀压暗版：白底上的琥珀色文字、图标。5.65:1 */
-val AmberInk = Color(0xFF8A5F00)
-/** 琥珀浅底：选中项背景、标签底。 */
-val AmberWash = Color(0xFFFFF4D6)
-/** 琥珀深底：夜间选中项背景。 */
-val AmberDeep = Color(0xFF4A3400)
+// ── 品牌 Reference 色板（供业务少量兼容引用） ──
+val Amber = Color(0xFFF5BF48)          // 深色模式 primary（浅底上用 primary 而非裸 Amber 写文字）
+val AmberInk = Color(0xFF7A5900)       // 浅色模式 primary
+val AmberWash = Color(0xFFFFDEA6)      // 浅色模式 primaryContainer
+val AmberDeep = Color(0xFF614500)      // 深色模式 primaryContainer
 
-/** 暖灰阶：从 0（纯白）到 1000（近黑），带一点暖调避免死灰。 */
-val Warm0 = Color(0xFFFFFFFF)
-val WarmPaperBg = Color(0xFFF8F6F0)
-/** 27.1 暖纸画布色（比纯白柔一档，让白卡片自然浮出层级） */
-val Warm50 = Color(0xFFFCFAF6)
-val Warm100 = Color(0xFFF6F3EC)
-val Warm200 = Color(0xFFEDE9E0)
-val Warm300 = Color(0xFFE0DBD0)
-val Warm400 = Color(0xFFC9C3B6)
-val Warm500 = Color(0xFFA8A49B)
-val Warm600 = Color(0xFF8A867D)
-val Warm700 = Color(0xFF6F6B64)
-val Warm800 = Color(0xFF5C5953)
-val Warm900 = Color(0xFF3A3835)
-val Warm950 = Color(0xFF1C1B19)
-val Warm1000 = Color(0xFF0E0E0D)
-
-/** 正文 / 二级 / 三级文字色，浅色模式。 */
-val TextPrimary = Warm950
-val TextSecondary = Warm800
-val TextTertiary = Warm700
-/** 夜间正文 / 二级 / 三级。 */
-val TextPrimaryDark = Color(0xFFF2EFE9)
-val TextSecondaryDark = Color(0xFFA8A49B)
-val TextTertiaryDark = Color(0xFF8A867D)
-
-/** 语义色：成功 / 警告 / 危险 / 信息。 */
-val Positive = Color(0xFF2E7D4F)
-val PositiveDark = Color(0xFF7FD3A2)
-val Caution = Color(0xFFB26A00)
-val CautionDark = Color(0xFFF2B95C)
-val Critical = Color(0xFFB3261E)
+/** 语义辅助色（成功/警告/危险/信息），仅用于非 M3 标准角色（状态徽标等）。 */
+val Positive = Color(0xFF2E6B44)
+val PositiveDark = Color(0xFF9CD5AE)
+val Caution = Color(0xFF7A5900)
+val CautionDark = Color(0xFFF5BF48)
+val Critical = Color(0xFFBA1A1A)
 val CriticalDark = Color(0xFFFFB4AB)
-val Info = Color(0xFF1F6FB2)
-val InfoDark = Color(0xFF8FCBF5)
+val Info = Color(0xFF3E607E)
+val InfoDark = Color(0xFFA8C8E8)
 
 val LightColors = lightColorScheme(
-    // 主色：按钮填充用琥珀，文字用深色压在琥珀上（10.50:1）
-    primary = Amber,
-    onPrimary = Warm1000,
-    primaryContainer = AmberWash,
-    onPrimaryContainer = AmberInk,
+    primary = Color(0xFF7A5900),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFFFDEA6),
+    onPrimaryContainer = Color(0xFF261A00),
 
-    // 次色：暖灰，用于次要按钮和筛选芯片
-    secondary = Warm800,
-    onSecondary = Warm0,
-    secondaryContainer = Warm200,
-    onSecondaryContainer = Warm950,
+    secondary = Color(0xFF6B5F45),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFF3E1BE),
+    onSecondaryContainer = Color(0xFF241A0A),
 
-    // 第三色：与次色同族，避免出现第二个强调色
-    tertiary = Warm700,
-    onTertiary = Warm0,
-    tertiaryContainer = Warm200,
-    onTertiaryContainer = Warm950,
+    tertiary = Color(0xFF4E6455),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFD0E8D5),
+    onTertiaryContainer = Color(0xFF0A1F14),
 
-    error = Critical,
-    onError = Warm0,
+    error = Color(0xFFBA1A1A),
+    onError = Color(0xFFFFFFFF),
     errorContainer = Color(0xFFFFDAD6),
     onErrorContainer = Color(0xFF410002),
 
-    background = WarmPaperBg,
-    onBackground = TextPrimary,
-    surface = WarmPaperBg,
-    onSurface = TextPrimary,
-    surfaceVariant = Warm100,
-    onSurfaceVariant = TextSecondary,
+    surface = Color(0xFFFFF8F2),
+    onSurface = Color(0xFF1F1B16),
+    surfaceVariant = Color(0xFFF0E0CF),
+    onSurfaceVariant = Color(0xFF4E453A),
 
-    // 容器阶梯：暖纸画布 + 纯白卡片（卡片比画布亮一级，层级清晰干净）
-    surfaceContainerLowest = Warm0,
-    surfaceContainerLow = Warm0,
-    surfaceContainer = Warm50,
-    surfaceContainerHigh = Warm200,
-    surfaceContainerHighest = Warm300,
-    surfaceBright = Warm0,
-    surfaceDim = Warm200,
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFFBF3E9),
+    surfaceContainer = Color(0xFFF6EDE2),
+    surfaceContainerHigh = Color(0xFFF0E7DB),
+    surfaceContainerHighest = Color(0xFFEAE2D6),
+    background = Color(0xFFFFF8F2),
+    onBackground = Color(0xFF1F1B16),
+    surfaceBright = Color(0xFFFFF8F2),
+    surfaceDim = Color(0xFFEAE2D6),
 
-    outline = Warm400,
-    outlineVariant = Warm200,
-
-    inverseSurface = Warm950,
-    inverseOnSurface = Warm50,
-    inversePrimary = Amber,
-
+    outline = Color(0xFF7E7668),
+    outlineVariant = Color(0xFFD2C4B4),
+    inverseSurface = Color(0xFF353025),
+    inverseOnSurface = Color(0xFFF8F0E2),
+    inversePrimary = Color(0xFFF5BF48),
+    surfaceTint = Color(0xFF7A5900),
     scrim = Color(0xFF000000),
 )
 
 val DarkColors = darkColorScheme(
-    primary = Amber,
-    onPrimary = Warm1000,
-    primaryContainer = AmberDeep,
-    onPrimaryContainer = Amber,
+    primary = Color(0xFFF5BF48),
+    onPrimary = Color(0xFF3F2E00),
+    primaryContainer = Color(0xFF614500),
+    onPrimaryContainer = Color(0xFFFFDEA6),
 
-    secondary = TextSecondaryDark,
-    onSecondary = Warm1000,
-    secondaryContainer = Warm900,
-    onSecondaryContainer = TextPrimaryDark,
+    secondary = Color(0xFFD6C5A5),
+    onSecondary = Color(0xFF3A301A),
+    secondaryContainer = Color(0xFF524630),
+    onSecondaryContainer = Color(0xFFF3E1BE),
 
-    tertiary = TextTertiaryDark,
-    onTertiary = Warm1000,
-    tertiaryContainer = Warm900,
-    onTertiaryContainer = TextPrimaryDark,
+    tertiary = Color(0xFFB4CCC0),
+    onTertiary = Color(0xFF1E3529),
+    tertiaryContainer = Color(0xFF344D3F),
+    onTertiaryContainer = Color(0xFFD0E8D5),
 
-    error = CriticalDark,
+    error = Color(0xFFFFB4AB),
     onError = Color(0xFF690005),
     errorContainer = Color(0xFF93000A),
     onErrorContainer = Color(0xFFFFDAD6),
 
-    background = Warm1000,
-    onBackground = TextPrimaryDark,
-    surface = Warm1000,
-    onSurface = TextPrimaryDark,
-    surfaceVariant = Warm900,
-    onSurfaceVariant = TextSecondaryDark,
+    surface = Color(0xFF14110B),
+    onSurface = Color(0xFFE9E2D6),
+    surfaceVariant = Color(0xFF4E4639),
+    onSurfaceVariant = Color(0xFFD0C5B4),
 
-    surfaceContainerLowest = Color(0xFF080807),
-    surfaceContainerLow = Warm950,
-    surfaceContainer = Color(0xFF22211E),
-    surfaceContainerHigh = Warm900,
-    surfaceContainerHighest = Color(0xFF4A4844),
-    surfaceBright = Color(0xFF4A4844),
-    surfaceDim = Warm1000,
+    surfaceContainerLowest = Color(0xFF0F0D08),
+    surfaceContainerLow = Color(0xFF1C1912),
+    surfaceContainer = Color(0xFF201D16),
+    surfaceContainerHigh = Color(0xFF2B271F),
+    surfaceContainerHighest = Color(0xFF36322A),
+    background = Color(0xFF14110B),
+    onBackground = Color(0xFFE9E2D6),
+    surfaceBright = Color(0xFF36322A),
+    surfaceDim = Color(0xFF14110B),
 
-    outline = Warm600,
-    outlineVariant = Warm900,
-
-    inverseSurface = TextPrimaryDark,
-    inverseOnSurface = Warm1000,
-    inversePrimary = AmberInk,
-
+    outline = Color(0xFF9A9080),
+    outlineVariant = Color(0xFF4E4639),
+    inverseSurface = Color(0xFFE9E2D6),
+    inverseOnSurface = Color(0xFF322E26),
+    inversePrimary = Color(0xFF7A5A00),
+    surfaceTint = Color(0xFFF5BF48),
     scrim = Color(0xFF000000),
 )
-
-/**
- * 旧主题的粉色值，留作回滚。
- * 二期验证通过后可以删掉这整段。
- */
-@Suppress("unused")
-private object LegacyPink {
-    val LightPrimary = Color(0xFF8F4A5C)
-    val DarkPrimary = Color(0xFFFFB1C4)
-}

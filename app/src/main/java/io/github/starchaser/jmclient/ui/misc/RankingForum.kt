@@ -10,42 +10,45 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.starchaser.jmclient.data.model.Album
@@ -57,9 +60,33 @@ import io.github.starchaser.jmclient.data.repo.RepoException
 import io.github.starchaser.jmclient.ui.component.AlbumCard
 import io.github.starchaser.jmclient.ui.component.EmptyBox
 import io.github.starchaser.jmclient.ui.component.ErrorBox
+import io.github.starchaser.jmclient.ui.component.InfoNoteBox
 import io.github.starchaser.jmclient.ui.component.LoadingBox
+import io.github.starchaser.jmclient.ui.component.PageStateCache
+import io.github.starchaser.jmclient.ui.component.rememberCachedGridState
+import io.github.starchaser.jmclient.ui.component.rememberCachedListState
+import io.github.starchaser.jmclient.ui.component.rememberCachedValue
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 
-/** 排行榜（D3 完整版：日/周/月/最多喜欢 Tab + 名次 + 分页） */
+private class RankTabState {
+    var albums by mutableStateOf<List<Album>>(emptyList())
+    var page by mutableIntStateOf(1)
+    var totalPage by mutableIntStateOf(1)
+    var note by mutableStateOf("")
+    var loading by mutableStateOf(false)
+    var refreshing by mutableStateOf(false)
+    var loadingMore by mutableStateOf(false)
+    var error by mutableStateOf<AppError?>(null)
+    var initialized by mutableStateOf(false)
+    var job: Job? = null
+}
+
+/**
+ * 排行榜（Material 3）：PrimaryTabRow（日榜 / 周榜 / 月榜 / 最多喜欢）
+ * 每个 Tab 独立持有列表、页码与滚动位置；返回保位由 PageStateCache 持久化。
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RankingScreen(
@@ -67,6 +94,7 @@ fun RankingScreen(
     onBack: () -> Unit,
     onOpenAlbum: (Album) -> Unit,
     onOpenWeb: () -> Unit = {},
+    initialTab: Int = 0,
 ) {
     val tabs = listOf(
         Triple("日榜", "mv", "t"),
@@ -74,104 +102,201 @@ fun RankingScreen(
         Triple("月榜", "mv", "m"),
         Triple("最多喜欢", "tf", "a"),
     )
-    var selectedTab by rememberSaveable { mutableStateOf(0) }
-    var albums by remember(selectedTab) { mutableStateOf<List<Album>>(emptyList()) }
-    var page by remember(selectedTab) { mutableStateOf(1) }
-    var totalPage by remember(selectedTab) { mutableStateOf(1) }
-    var loading by remember { mutableStateOf(true) }
-    var loadingMore by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<AppError?>(null) }
-    var reload by remember { mutableStateOf(0) }
-    val rankGridState = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
-
-    suspend fun fetch(p: Int) {
-        val (_, order, time) = tabs[selectedTab]
-        val sec = HomeSection(tabs[selectedTab].first, emptyList(), "$order-$time")
-        val r = repo.section(sec, p)
-        totalPage = r.totalPage.coerceAtLeast(1)
-        if (p == 1) albums = r.albums else {
-            val known = albums.map { it.id }.toSet()
-            albums = (albums + r.albums.filter { it.id !in known }).distinctBy { it.id }
-        }
-        page = p
-    }
-
-    LaunchedEffect(selectedTab, reload) {
-        if (albums.isEmpty() || reload > 0) {
-            loading = true
-            error = null
-            try { fetch(1) }
-            catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: RepoException) { error = e.error }
-            catch (e: Exception) { error = AppError.Unknown(e.message) }
-            finally { loading = false }
+    var selectedTab by rememberCachedValue("rank_selectedTab") { initialTab.coerceIn(0, tabs.size - 1) }
+    val entryBase = io.github.starchaser.jmclient.ui.component.LocalPageEntryKey.current
+    val states = remember(entryBase) {
+        List(tabs.size) { i ->
+            val k = "$entryBase::rank_tab_$i"
+            RankTabState().apply {
+                val saved = PageStateCache.get(k) as? List<*>
+                if (saved != null && saved.isNotEmpty() && saved.first() is Album) {
+                    @Suppress("UNCHECKED_CAST")
+                    albums = saved as List<Album>
+                    initialized = true
+                    totalPage = PageStateCache.get("$k::tp", 1)
+                    page = PageStateCache.get("$k::p", 1)
+                    note = PageStateCache.get("$k::n", "")
+                }
+            }
         }
     }
-
-    // 触底加载下一页
-    val nearEnd by androidx.compose.runtime.remember(albums.size) {
-        androidx.compose.runtime.derivedStateOf {
-            val last = rankGridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            albums.isNotEmpty() && last >= albums.size - 6
+    LaunchedEffect(entryBase) {
+        states.forEachIndexed { i, ts ->
+            combine(
+                androidx.compose.runtime.snapshotFlow { ts.albums },
+                androidx.compose.runtime.snapshotFlow { ts.page },
+                androidx.compose.runtime.snapshotFlow { ts.totalPage },
+            ) { a, p, tp -> Triple(a, p, tp) }.collect { (a, p, tp) ->
+                val k = "$entryBase::rank_tab_$i"
+                PageStateCache.put(k, a)
+                PageStateCache.put("$k::p", p)
+                PageStateCache.put("$k::tp", tp)
+                PageStateCache.put("$k::n", ts.note)
+            }
         }
     }
-    LaunchedEffect(nearEnd) {
-        if (nearEnd && !loading && !loadingMore && page < totalPage) {
-            loadingMore = true
-            try { fetch(page + 1) } catch (_: Exception) { }
-            loadingMore = false
+    val scope = rememberCoroutineScope()
+    val tab = selectedTab.coerceIn(0, tabs.size - 1)
+    val st = states[tab]
+    val gridState = rememberCachedGridState("rank_grid_$tab")
+
+    fun loadTab(idx: Int, force: Boolean) {
+        val target = states[idx]
+        if (target.loading || target.refreshing) return
+        if (target.initialized && !force) return
+        target.job?.cancel()
+        target.job = scope.launch {
+            val hasData = target.albums.isNotEmpty()
+            if (hasData) target.refreshing = true else target.loading = true
+            target.error = null
+            try {
+                val (title, order, time) = tabs[idx]
+                val r = repo.section(HomeSection(title, emptyList(), "$order-$time"), 1)
+                target.albums = r.albums
+                target.totalPage = r.totalPage.coerceAtLeast(1)
+                target.page = 1
+                target.note = r.note
+                target.initialized = true
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (e: RepoException) {
+                target.error = e.error
+            } catch (e: Exception) {
+                target.error = AppError.Unknown(e.message)
+            } finally {
+                target.loading = false
+                target.refreshing = false
+            }
+        }
+    }
+
+    LaunchedEffect(tab) {
+        if (!st.initialized && !st.loading) loadTab(tab, force = false)
+    }
+
+    val nearEnd = remember(st.albums.size, tab, st.page, st.totalPage) {
+        derivedStateOf {
+            val last = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            st.albums.isNotEmpty() && last >= st.albums.size - 6
+        }
+    }
+    LaunchedEffect(nearEnd, tab) {
+        if (nearEnd.value && st.initialized && !st.loading && !st.loadingMore && !st.refreshing && st.page < st.totalPage) {
+            st.loadingMore = true
+            try {
+                val (title, order, time) = tabs[tab]
+                val next = st.page + 1
+                val r = repo.section(HomeSection(title, emptyList(), "$order-$time"), next)
+                val known = st.albums.mapTo(HashSet()) { it.id }
+                val fresh = r.albums.filter { it.id !in known }
+                if (fresh.isEmpty()) {
+                    st.totalPage = st.page
+                } else {
+                    st.albums = st.albums + fresh
+                    st.page = next
+                    st.totalPage = r.totalPage.coerceAtLeast(next)
+                }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+            } finally {
+                st.loadingMore = false
+            }
         }
     }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("排行榜", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge) },
+                title = { Text("排行榜", style = MaterialTheme.typography.titleLarge) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                ),
+                actions = {
+                    IconButton(onClick = { loadTab(tab, force = true) }, enabled = !st.refreshing && !st.loading) {
+                        Icon(Icons.Default.Refresh, contentDescription = "刷新")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
             )
         },
         containerColor = MaterialTheme.colorScheme.surface,
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            PrimaryTabRow(
+                selectedTabIndex = tab,
+                containerColor = MaterialTheme.colorScheme.surface,
+                divider = { androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) },
+            ) {
                 tabs.forEachIndexed { i, (label, _, _) ->
-                    SegmentedButton(
-                        selected = selectedTab == i,
+                    Tab(
+                        selected = tab == i,
                         onClick = { selectedTab = i },
-                        shape = SegmentedButtonDefaults.itemShape(i, tabs.size),
-                    ) { Text(label, style = MaterialTheme.typography.labelMedium) }
+                        text = { Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1) },
+                    )
                 }
             }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                when {
-                    loading -> LoadingBox()
-                    error != null && albums.isEmpty() -> ErrorBox(error = error!!, onRetry = { reload++ }, onOpenWeb = onOpenWeb)
-                    albums.isEmpty() -> EmptyBox(if (selectedTab == 0) "今日榜单暂未更新，试试周榜或最多喜欢" else "暂无排行数据")
-                    else -> LazyVerticalGrid(
-                        state = rankGridState,
-                        columns = GridCells.Fixed(3),
-                        contentPadding = PaddingValues(16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        gridItemsIndexed(albums, key = { _, a -> a.id }) { index, a ->
-                            Column {
-                                Text(
-                                    "#${index + 1}",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Black,
-                                    color = if (index < 3) io.github.starchaser.jmclient.ui.theme.LocalStatusColors.current.accentInk
-                                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(start = 4.dp, bottom = 4.dp),
+            PullToRefreshBox(
+                isRefreshing = st.refreshing,
+                onRefresh = { loadTab(tab, force = true) },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            ) {
+                Box(Modifier.fillMaxSize()) {
+                    when {
+                        st.loading && st.albums.isEmpty() -> LoadingBox()
+                        st.error != null && st.albums.isEmpty() -> ErrorBox(
+                            error = st.error!!,
+                            onRetry = { loadTab(tab, force = true) },
+                            onOpenWeb = onOpenWeb,
+                        )
+                        st.albums.isEmpty() -> Column(
+                            Modifier.fillMaxSize().padding(32.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Text(
+                                when (tab) {
+                                    0 -> "今日榜单暂未更新，可下拉刷新或切到周榜"
+                                    2 -> "本月榜单暂未更新，可下拉刷新或切到周榜"
+                                    else -> "暂无排行数据，可下拉刷新重试"
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
+                            Spacer(Modifier.height(16.dp))
+                            OutlinedButton(onClick = { loadTab(tab, force = true) }) { Text("重新加载") }
+                            if (tab != 1) {
+                                TextButton(onClick = { selectedTab = 1 }) { Text("去看周榜") }
+                            }
+                        }
+                        else -> LazyVerticalGrid(
+                            state = gridState,
+                            columns = GridCells.Fixed(3),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            if (st.note.isNotBlank()) {
+                                item(key = "rank_note", span = { GridItemSpan(maxLineSpan) }) {
+                                    InfoNoteBox(st.note)
+                                }
+                            }
+                            itemsIndexed(st.albums, key = { _, a -> a.id }) { index, a ->
+                                AlbumCard(
+                                    album = a,
+                                    onClick = { onOpenAlbum(a) },
+                                    rankBadge = "#${index + 1}",
                                 )
-                                AlbumCard(album = a, onClick = { onOpenAlbum(a) })
+                            }
+                            if (st.loadingMore) {
+                                item(key = "rank_loading_more", span = { GridItemSpan(maxLineSpan) }) {
+                                    Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                                        CircularProgressIndicator(Modifier.size(26.dp), strokeWidth = 2.dp)
+                                    }
+                                }
                             }
                         }
                     }
@@ -181,7 +306,7 @@ fun RankingScreen(
     }
 }
 
-/** 论坛 */
+/** 论坛（Material 3 列表卡） */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ForumScreen(
@@ -190,21 +315,20 @@ fun ForumScreen(
     onOpenThread: (ForumThread) -> Unit,
     onOpenWeb: () -> Unit = {},
 ) {
-    var threads by remember { mutableStateOf<List<ForumThread>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
+    var threads by rememberCachedValue("threads") { emptyList<ForumThread>() }
+    var loading by remember { mutableStateOf(threads.isEmpty()) }
     var error by remember { mutableStateOf<AppError?>(null) }
     var noMore by remember { mutableStateOf(false) }
-    var page by remember { mutableStateOf(1) }
+    var page by rememberCachedValue("page") { 1 }
     var reload by remember { mutableStateOf(0) }
-    // 滚动位置跨页面保留：进帖子详情再返回时停在原位置
-    val forumListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+    val forumListState = rememberCachedListState("forum_list")
 
     LaunchedEffect(page, reload) {
+        if (threads.isNotEmpty() && reload == 0) { loading = false; return@LaunchedEffect }
         loading = true
         error = null
         try {
             val list = repo.forum(page)
-            // 第 1 页替换，后续追加（原来每次覆盖，翻页会丢掉前面的帖子）
             threads = if (page == 1) list else (threads + list).distinctBy { it.id }
             if (page > 1 && list.isEmpty()) noMore = true
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -221,65 +345,48 @@ fun ForumScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("论坛", fontWeight = FontWeight.Bold) },
+                title = { Text("论坛", style = MaterialTheme.typography.titleLarge) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                ),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
             )
         },
         containerColor = MaterialTheme.colorScheme.surface,
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             when {
-                loading -> LoadingBox()
-                error != null -> ErrorBox(error = error!!, onRetry = { reload++; page = 1 }, onOpenWeb = onOpenWeb)
+                loading && threads.isEmpty() -> LoadingBox()
+                error != null && threads.isEmpty() -> ErrorBox(error = error!!, onRetry = { reload++; page = 1 }, onOpenWeb = onOpenWeb)
                 threads.isEmpty() -> EmptyBox("论坛暂无可读内容，或需要登录")
-                else -> LazyColumn(state = forumListState, contentPadding = PaddingValues(vertical = 8.dp)) {
+                else -> LazyColumn(state = forumListState, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(threads, key = { it.id }) { t ->
-                        Surface(
+                        Card(
                             onClick = { onOpenThread(t) },
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                            shape = MaterialTheme.shapes.medium,
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Column(Modifier.padding(14.dp)) {
-                                Text(
-                                    t.title,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(t.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Spacer(Modifier.height(6.dp))
                                     Text(
-                                        t.author.ifBlank { "匿名" },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    Spacer(Modifier.width(10.dp))
-                                    Text(
-                                        "${t.replyCount} 回复",
-                                        style = MaterialTheme.typography.labelSmall,
+                                        "${t.author.ifBlank { "匿名" }} · ${t.replyCount} 回复",
+                                        style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
                     if (!noMore) {
                         item {
-                            Row(
-                                Modifier.fillMaxWidth().padding(12.dp),
-                                horizontalArrangement = Arrangement.Center,
-                            ) {
-                                TextButton(onClick = { page++ }) { Text("下一页") }
+                            Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
+                                OutlinedButton(onClick = { page++ }) { Text("下一页") }
                             }
                         }
                     }

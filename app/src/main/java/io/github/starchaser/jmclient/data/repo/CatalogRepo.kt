@@ -35,58 +35,103 @@ class CatalogRepo(private val http: SiteHttp) {
      * 首屏要 20-30 秒；并发后接近单次请求耗时。
      * 单个分组失败不影响其它分组。
      */
-    suspend fun home(): List<HomeSection> = guard {
+    /**
+     * @param force true 时忽略内存里的首页结果强制重拉
+     */
+    suspend fun home(force: Boolean = false): List<HomeSection> = guard {
         coroutineScope {
-            val jobs = mutableListOf<Deferred<HomeSection?>>()
-
-            jobs += async {
-                fetchSection("最近更新", "latest") { http.fetchDoc(Endpoints.HOME, ttlMs = CacheManager.CACHE_ON) }
-            }
-            listOf(
-                Triple("日排行", "mv", "t"),
-                Triple("周排行", "mv", "w"),
-                Triple("月排行", "mv", "m"),
-                Triple("最多喜欢", "tf", "a"),
-                Triple("最多观看", "mv", "a"),
-            ).forEach { (title, order, time) ->
-                jobs += async {
-                    fetchSection(title, "$order-$time") {
-                        http.fetchDoc(Endpoints.albums(order, time), ttlMs = CacheManager.CACHE_ON)
-                    }
-                }
-            }
-
-            jobs.awaitAll().filterNotNull()
+            // 榜单/最近更新都是时效数据，不走永久页缓存（CACHE_ON 在同一进程内永不过期，
+            // 会把「月初第一天的 1 本月榜」一直钉在首页和「查看更多」里）。
+            // 同时「最近更新」直接拉 o=mr 列表页，比首页 HTML 更全且带分页。
+            val latest = async { fetchSection("最近更新", "latest") { fetchDocFresh(Endpoints.albums("mr", "a", 1), 24) } }
+            val day = async { fetchSection("日排行", "mv-t") { fetchRankPage("mv", "t", 1).albums } }
+            val week = async { fetchSection("周排行", "mv-w") { fetchDocFresh(Endpoints.albums("mv", "w", 1), 24) } }
+            val month = async { fetchSection("月排行", "mv-m") { fetchRankPage("mv", "m", 1).albums } }
+            val likes = async { fetchSection("最多喜欢", "tf-a") { fetchDocFresh(Endpoints.albums("tf", "a", 1), 24) } }
+            val views = async { fetchSection("最多观看", "mv-a") { fetchDocFresh(Endpoints.albums("mv", "a", 1), 24) } }
+            listOfNotNull(latest.await(), day.await(), week.await(), month.await(), likes.await(), views.await())
         }
     }
 
-    /** 拉一个分组；失败返回 null（不影响其它分组） */
+    private suspend fun fetchDocFresh(path: String, limit: Int): List<Album> =
+        JmParser.parseAlbumList(http.fetchDoc(path, ttlMs = 0L), limit)
+
+    /**
+     * 日/月榜在窗口初期（尤其每月 1 号、每天零点刚过）站内上榜作品本身就很少，
+     * 实测 t=m 全站只有 2 部、t=t 12 部（与排序方式无关，换 o=tf/tr/mp 也一样）。
+     * 此时按同排序并入更宽时间窗（周榜 → 总榜）补齐，保证列表可用，
+     * 并通过 [SearchResult.note] 告知用户，不伪装成原始榜单。
+     */
+    private suspend fun fetchRankPage(order: String, time: String, page: Int): SearchResult {
+        val p = page.coerceAtLeast(1)
+        val primaryDoc = http.fetchDoc(Endpoints.albums(order, time, p), ttlMs = 0L)
+        val primary = JmParser.parseAlbumList(primaryDoc, 80)
+        val primaryPages = JmParser.parseTotalPage(primaryDoc).coerceAtLeast(1)
+        if (time !in setOf("t", "m") || primary.size >= 30) {
+            return SearchResult(primary, primaryPages, p)
+        }
+
+        val merged = LinkedHashMap<String, Album>()
+        primary.forEach { merged[it.id] = it }
+        val addedWindows = mutableListOf<String>()
+        for ((label, t) in listOf("周榜" to "w", "总榜" to "a")) {
+            if (merged.size >= 120) break
+            runCatching {
+                val doc = http.fetchDoc(Endpoints.albums(order, t, 1), ttlMs = 0L)
+                val list = JmParser.parseAlbumList(doc, 80)
+                val before = merged.size
+                list.forEach { a -> if (!merged.containsKey(a.id)) merged[a.id] = a }
+                if (merged.size > before) addedWindows.add(label)
+            }
+        }
+        val all = merged.values.toList()
+        val perPage = 60
+        val totalPages = ((all.size + perPage - 1) / perPage).coerceAtLeast(1)
+        val from = ((p - 1) * perPage).coerceAtMost(all.size)
+        val to = (from + perPage).coerceAtMost(all.size)
+        val note = if (addedWindows.isNotEmpty()) {
+            val windowName = if (time == "m") "本月" else "今日"
+            "${windowName}上榜仅 ${primary.size} 部，已按热度并入${addedWindows.joinToString("、")}作品"
+        } else ""
+        return SearchResult(all.subList(from, to), totalPages, p.coerceAtMost(totalPages), note)
+    }
+
+    /** 拉一个分组；失败重试一次仍失败返回 null（不影响其它分组） */
     private suspend fun fetchSection(
         title: String,
         key: String,
-        fetch: suspend () -> Document,
-    ): HomeSection? = try {
-        val list = JmParser.parseAlbumList(fetch(), 20)
-        if (list.isEmpty()) null else HomeSection(title, list, key)
-    } catch (e: kotlinx.coroutines.CancellationException) {
-        throw e
-    } catch (_: Throwable) {
-        null
+        fetch: suspend () -> List<Album>,
+    ): HomeSection? {
+        repeat(2) { attempt ->
+            val list = try {
+                fetch()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                null
+            }
+            if (!list.isNullOrEmpty()) return HomeSection(title, list.take(24), key)
+            if (attempt == 0) kotlinx.coroutines.delay(600)
+        }
+        return null
     }
 
-    /** 某个分组「查看更多」：按分页拉 */
+    /** 某个分组「查看更多」：按分页拉，绕过永久页缓存保证每次打开都是新数据 */
     suspend fun section(section: HomeSection, page: Int): SearchResult = guard {
-        // 基础路径不含 page，必须在这里统一拼上，否则翻页永远拉同一页
-        val base = section.morePath.ifBlank { Endpoints.albums("mv", "a", 1).substringBefore("&page=") }
-        val path = if (section.pageable) {
-            base + (if (base.contains('?')) "&" else "?") + "page=$page"
-        } else base
-        val doc = http.fetchDoc(path, ttlMs = CacheManager.CACHE_ON)
-        val list = JmParser.parseAlbumList(doc, 60)
+        val p = page.coerceAtLeast(1)
+        val key = section.key
+        if (key == "mv-t" || key == "mv-m") {
+            val t = if (key == "mv-t") "t" else "m"
+            return@guard fetchRankPage("mv", t, p)
+        }
+        val base = section.morePath.ifBlank { "/albums?o=mv" }
+        val path = base + (if (base.contains('?')) "&" else "?") + "page=$p"
+        val doc = http.fetchDoc(path, ttlMs = 0L)
+        val list = JmParser.parseAlbumList(doc, 80)
         SearchResult(
             albums = list,
-            totalPage = JmParser.parseTotalPage(doc),
-            currentPage = page,
+            totalPage = JmParser.parseTotalPage(doc).coerceAtLeast(1),
+            currentPage = p,
         )
     }
 
@@ -137,7 +182,7 @@ class CatalogRepo(private val http: SiteHttp) {
                 filter.order.value, filter.timeRange, page, filter.category,
             )
         }
-        val doc = http.fetchDoc(path, ttlMs = CacheManager.CACHE_ON)
+        val doc = http.fetchDoc(path, ttlMs = 0L)
         SearchResult(
             albums = JmParser.parseAlbumList(doc),
             totalPage = JmParser.parseTotalPage(doc),

@@ -73,6 +73,11 @@ import io.github.starchaser.jmclient.ui.settings.SettingsScreen
 import io.github.starchaser.jmclient.ui.theme.JmTheme
 import io.github.starchaser.jmclient.ui.theme.ThemeMode
 import io.github.starchaser.jmclient.ui.webview.WebViewScreen
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Person
 
 class MainActivity : ComponentActivity() {
 
@@ -102,6 +107,7 @@ class MainActivity : ComponentActivity() {
             JmTheme(mode = mode, dynamicColor = dynamic) {
                 // 协议闸门：在 AppRoot 挂载前判断。未同意时连 PopupManager 都不创建，物理上保证零联网。
                 var acceptedVer by remember { mutableIntStateOf(store.agreementAcceptedVersion) }
+                var showDeclineDialog by remember { mutableStateOf(false) }
                 val needGate = acceptedVer < store.effectiveAgreementVersion
                 if (needGate) {
                     val agreementText = remember {
@@ -118,20 +124,27 @@ class MainActivity : ComponentActivity() {
                             acceptedVer = store.agreementAcceptedVersion
                         },
                         onDecline = {
-                            // 礼貌提示后彻底退出，不残留任何后台任务
-                            android.app.AlertDialog.Builder(this@MainActivity)
-                                .setTitle("需要同意协议")
-                                .setMessage("使用本软件需要同意《用户协议与隐私说明》（含禁止公开宣传约定）。若不同意，将退出软件。")
-                                .setPositiveButton("退出软件") { d, _ ->
-                                    d.dismiss()
-                                    this@MainActivity.finishAffinity()
-                                }
-                                .setNegativeButton("再看一下", null)
-                                .show()
+                            showDeclineDialog = true
                         },
                     )
                 } else {
                     AppRoot(repo = repo, store = store, onThemeChanged = { themeTick++ })
+                }
+                if (showDeclineDialog) {
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { showDeclineDialog = false },
+                        title = { Text("需要同意协议") },
+                        text = { Text("使用本软件需要同意《用户协议与隐私说明》（含禁止公开宣传约定）。若不同意，将退出软件。") },
+                        confirmButton = {
+                            androidx.compose.material3.TextButton(onClick = {
+                                showDeclineDialog = false
+                                this@MainActivity.finishAffinity()
+                            }) { Text("退出软件", color = MaterialTheme.colorScheme.error) }
+                        },
+                        dismissButton = {
+                            androidx.compose.material3.TextButton(onClick = { showDeclineDialog = false }) { Text("再看一下") }
+                        },
+                    )
                 }
             }
             }
@@ -219,7 +232,10 @@ private fun AppRoot(
     // 每个页面/每个 tab 各自保存可恢复状态（滚动位置、搜索关键词等）。
     // 切走再回来时先按保存的状态一次性铺回去，不经过空列表，不闪。
     val stateHolder = rememberSaveableStateHolder()
-    nav.onEntryRemoved = { key -> stateHolder.removeState(key) }
+    nav.onEntryRemoved = { key ->
+        stateHolder.removeState(key)
+        io.github.starchaser.jmclient.ui.component.PageStateCache.clearEntry(key)
+    }
 
     val reduceMotion = io.github.starchaser.jmclient.ui.theme.LocalReduceMotion.current
     Box(Modifier.fillMaxSize()) {
@@ -245,6 +261,9 @@ private fun AppRoot(
                     animScope = this@AnimatedContent,
                 ) {
                     stateHolder.SaveableStateProvider(branchKey) {
+                        androidx.compose.runtime.CompositionLocalProvider(
+                            io.github.starchaser.jmclient.ui.component.LocalPageEntryKey provides branchKey,
+                        ) {
                         when (val r = targetRoute) {
             is Route.Detail -> DetailScreen(
                 albumId = r.albumId,
@@ -276,6 +295,7 @@ private fun AppRoot(
                 onBack = { nav.pop() },
                 onOpenWeb = { nav.push(Route.Web(repo.activeMirror, "验证")) },
                 albumTitle = r.albumTitle,
+                offlineUrls = if (r.localOffline) emptyList() else null,
             )
 
             is Route.Settings -> SettingsScreen(
@@ -462,6 +482,9 @@ private fun AppRoot(
                     },
                     onBack = { nav.pop() },
                     onOpenAlbum = { a -> nav.push(Route.Detail(a.id, a.title)) },
+                    onOpenLocalChapter = { cid, cname, aid, atitle ->
+                        nav.push(Route.Reader(cid, cname, aid, atitle, localOffline = true))
+                    },
                     syncEngine = syncEngine,
                     syncCoordinator = syncCoordinator,
                 )
@@ -475,10 +498,12 @@ private fun AppRoot(
                     syncCoordinator = syncCoordinator,
                     unreadCount = unread,
                 )
-                    }
-                    }
-                }
             }
+        }
+
+        }
+        }
+        }
         }
         }
 
@@ -547,24 +572,31 @@ private fun MainScaffold(
                 containerColor = MaterialTheme.colorScheme.surfaceContainer,
                 tonalElevation = 0.dp,
             ) {
-                data class Tab(val tab: MainTab, val icon: ImageVector)
+                data class Tab(val tab: MainTab, val icon: ImageVector, val activeIcon: ImageVector)
                 val tabs = listOf(
-                    Tab(MainTab.Home, Icons.Default.Home),
-                    Tab(MainTab.Category, Icons.Default.GridView),
-                    Tab(MainTab.Search, Icons.Default.Search),
-                    Tab(MainTab.Shelf, Icons.Default.Bookmarks),
-                    Tab(MainTab.Me, Icons.Default.Person),
+                    Tab(MainTab.Home, Icons.Outlined.Home, Icons.Filled.Home),
+                    Tab(MainTab.Category, Icons.Outlined.GridView, Icons.Filled.GridView),
+                    Tab(MainTab.Search, Icons.Outlined.Search, Icons.Filled.Search),
+                    Tab(MainTab.Shelf, Icons.Outlined.BookmarkBorder, Icons.Filled.Bookmarks),
+                    Tab(MainTab.Me, Icons.Outlined.Person, Icons.Filled.Person),
                 )
                 tabs.forEach { t ->
+                    val selected = nav.tab == t.tab
                     NavigationBarItem(
-                        selected = nav.tab == t.tab,
+                        selected = selected,
                         onClick = { nav.selectTab(t.tab) },
-                        icon = { Icon(t.icon, contentDescription = t.tab.label) },
-                        label = { Text(t.tab.label) },
+                        icon = {
+                            Icon(
+                                if (selected) t.activeIcon else t.icon,
+                                contentDescription = t.tab.label,
+                            )
+                        },
+                        label = { Text(t.tab.label, style = MaterialTheme.typography.labelMedium) },
+                        alwaysShowLabel = true,
                         colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = MaterialTheme.colorScheme.onPrimary,
-                            selectedTextColor = LocalStatusColors.current.accentInk,
-                            indicatorColor = MaterialTheme.colorScheme.primary,
+                            selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                            indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
                             unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         ),
@@ -587,6 +619,9 @@ private fun MainScaffold(
                     onOpenSection = { sec -> nav.push(Route.Section(sec)) },
                     onOpenNotifications = { nav.push(Route.Notifications) },
                     unreadCount = unreadCount,
+                    onRead = { cid, cname, aid, atitle ->
+                        nav.push(Route.Reader(cid, cname, aid, atitle))
+                    },
                 )
 
                 MainTab.Category -> CategoryScreen(
@@ -611,6 +646,9 @@ private fun MainScaffold(
                     initialTab = 0,
                     onBack = null,
                     onOpenAlbum = { a -> nav.push(Route.Detail(a.id, a.title)) },
+                    onOpenLocalChapter = { cid, cname, aid, atitle ->
+                        nav.push(Route.Reader(cid, cname, aid, atitle, localOffline = true))
+                    },
                     syncEngine = syncEngine,
                     syncCoordinator = syncCoordinator,
                 )
@@ -630,6 +668,7 @@ private fun MainScaffold(
                     onOpenForum = { nav.push(Route.Forum) },
                     onOpenRanking = { nav.push(Route.Ranking) },
                     onOpenSettings = { nav.push(Route.Settings) },
+                    onOpenNotifications = { nav.push(Route.Notifications) },
                 )
             }
         }

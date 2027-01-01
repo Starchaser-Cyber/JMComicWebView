@@ -49,6 +49,7 @@ object PageCache {
     private val lock = Any()
 
     fun homeGet(key: String): List<HomeSection>? = synchronized(lock) { home[key] }
+    fun homeClear() = synchronized(lock) { home.clear() }
     fun homePut(key: String, v: List<HomeSection>) = synchronized(lock) { home[key] = v }
 
     fun albumGet(id: String): AlbumDetail? = synchronized(lock) { album[id] }
@@ -115,7 +116,9 @@ class HomeViewModel(private val repo: JmRepository) : ViewModel() {
         job = viewModelScope.launch {
             _state.update { it.copy(loading = !hasContent, refreshing = hasContent, error = null) }
             try {
-                val r = repo.home()
+                // force=true 时同时绕过内存首页缓存与磁盘页缓存，确保下拉刷到最新榜单
+                if (force) PageCache.homeClear()
+                val r = repo.home(force)
                 PageCache.homePut("home", r)
                 PageCache.trimIfNeeded()
                 _state.value = HomeState(

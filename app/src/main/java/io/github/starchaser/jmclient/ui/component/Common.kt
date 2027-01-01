@@ -19,18 +19,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,20 +42,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.starchaser.jmclient.data.model.Album
 import io.github.starchaser.jmclient.data.model.AppError
+import io.github.starchaser.jmclient.ui.theme.LocalReduceMotion
+import io.github.starchaser.jmclient.ui.theme.MotionTokens
 import io.github.starchaser.jmclient.ui.theme.LocalStatusColors
 
 /**
  * 封面/头像统一组件：带 Referer + UA（防盗链），失败时显示占位。
- *
- * **不要用 coil3.compose.AsyncImage**：Coil 3 的 bitmap 池会回收
- * 已经交给 Compose 节点的 Bitmap，详情页/首页重绘时命中已回收的图，
- * 直接抛 "Canvas: trying to use a recycled bitmap" 闪退（实测复现）。
- * 这里统一走 data/image/Scrambler.kt 的 JmImage 管线：
- * 同一个 OkHttp（带防盗链 header）+ 同一套永不 recycle 的缓存。
+ * 统一走 data/image/Scrambler.kt 的 JmImage 管线（勿换 Coil 3，Bitmap 池复用曾触发闪退）。
  */
 @Composable
 fun JmCover(
@@ -81,10 +81,8 @@ fun JmCover(
 }
 
 /**
- * 封面卡片：两列栅格用。
- *
- * 层级只有三级：封面 → 标题 → 副标题。
- * 不加描边、不加阴影，封面本身是唯一的视觉重量。
+ * Material 3 专辑卡片：无额外外框卡片包裹，封面 12dp 圆角 + 干净标题/副标题，
+ * 触控热区覆盖整张卡（封面+标题），按压反馈继承 M3 state layer。
  */
 @Composable
 fun AlbumCard(
@@ -92,65 +90,74 @@ fun AlbumCard(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
     onCoverFailed: (() -> Unit)? = null,
+    rankBadge: String? = null,
 ) {
-    val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val reduceMotion = io.github.starchaser.jmclient.ui.theme.LocalReduceMotion.current
-    val scale by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (isPressed && !reduceMotion) 0.96f else 1f,
-        animationSpec = io.github.starchaser.jmclient.ui.theme.MotionTokens.PressSpring,
-        label = "cardPress",
-    )
-    Surface(
-        onClick = onClick,
-        interactionSource = interactionSource,
-        modifier = modifier.graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-        },
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-        shadowElevation = 0.dp,
-    ) {
-        Column(Modifier.padding(3.dp)) {
-            CoverFrame(
-                url = album.cover,
-                description = album.title,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .io_sharedCoverModifier(album.id),
-                category = album.category,
-                categoryColor = album.categoryColor,
-                onError = onCoverFailed,
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = album.title,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(horizontal = 2.dp),
-            )
-            val sub = album.updateText ?: album.author
-            if (!sub.isNullOrBlank()) {
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = sub,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = LocalStatusColors.current.textTertiary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 2.dp),
+    Column(modifier.fillMaxWidth()) {
+        Surface(
+            onClick = onClick,
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            tonalElevation = 0.dp,
+        ) {
+            Box(Modifier.fillMaxWidth().aspectRatio(3f / 4.2f).clip(MaterialTheme.shapes.medium)) {
+                CoverImage(
+                    url = album.cover,
+                    description = album.title,
+                    onError = onCoverFailed,
+                    shared = true,
+                    albumId = album.id,
                 )
+                if (!rankBadge.isNullOrBlank()) {
+                    Surface(
+                        color = if (rankBadge.removePrefix("#").toIntOrNull() in 1..3) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                        contentColor = if (rankBadge.removePrefix("#").toIntOrNull() in 1..3) MaterialTheme.colorScheme.onPrimary
+                                       else MaterialTheme.colorScheme.onSurface,
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
+                    ) {
+                        Text(
+                            rankBadge,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Surface(onClick = onClick, color = Color.Transparent) {
+            Column(Modifier.fillMaxWidth()) {
+                Text(
+                    text = album.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 2,
+                    minLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                val rawSub = album.updateText
+                val cleanUpdate = rawSub?.takeIf { it.isNotBlank() && it != "更新" && it != "最新" && it.length > 2 }
+                val sub = cleanUpdate ?: album.category ?: album.author
+                if (!sub.isNullOrBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = sub,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }
 }
 
-/** 横向小卡：首页分类横排用。 */
+/** 横向小卡：保留给需要横向浏览的位置。 */
 @Composable
 fun AlbumCardSmall(
     album: Album,
@@ -158,156 +165,68 @@ fun AlbumCardSmall(
     onClick: () -> Unit,
     onCoverFailed: (() -> Unit)? = null,
 ) {
-    Surface(
-        onClick = onClick,
-        modifier = modifier.width(128.dp),
-        shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Column(Modifier.padding(3.dp)) {
-            CoverFrame(
-                url = album.cover,
-                description = album.title,
-                modifier = Modifier.fillMaxWidth(),
-                corner = 6.dp,
-                category = album.category,
-                categoryColor = album.categoryColor,
-                onError = onCoverFailed,
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = album.title,
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
+    Column(modifier.width(112.dp)) {
+        Surface(
+            onClick = onClick,
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            Box(Modifier.fillMaxWidth().aspectRatio(3f / 4.2f)) {
+                CoverImage(url = album.cover, description = album.title, onError = onCoverFailed, shared = false, albumId = album.id)
+            }
         }
-    }
-}
-
-/**
- * 3:4 封面框：统一圆角 + 统一的失败占位 + 右上角分类角标。
- *
- * 角标位置对齐官方 App 的 StyleSheet.listCategory：right 10 / top 12。
- * 底色优先用站点给的 inline background-color，没有就按分类名查官方调色板。
- */
-@Composable
-private fun CoverFrame(
-    url: String?,
-    description: String?,
-    modifier: Modifier = Modifier,
-    corner: androidx.compose.ui.unit.Dp = 6.dp,
-    category: String? = null,
-    categoryColor: String? = null,
-    onError: (() -> Unit)? = null,
-) {
-    Box(
-        modifier
-            .aspectRatio(3f / 4f)
-            .clip(RoundedCornerShape(corner))
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-    ) {
-        if (!url.isNullOrBlank()) {
-            JmCover(
-                url = url,
-                contentDescription = description,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-                onError = onError,
-            )
-        } else {
-            // 无封面时用暖灰渐变，不用强调色，避免空白格看起来像选中态
-            Box(
-                Modifier.fillMaxSize().background(
-                    Brush.linearGradient(
-                        listOf(
-                            MaterialTheme.colorScheme.surfaceContainerHigh,
-                            MaterialTheme.colorScheme.surfaceContainerHighest,
-                        )
-                    )
-                )
-            )
-        }
-        if (!category.isNullOrBlank()) {
-            CategoryBadge(
-                text = category,
-                colorHex = categoryColor,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 12.dp, end = 10.dp),
-            )
-        }
-    }
-}
-
-/** 官方 App 的分类调色板（bundle 里出现的四个色值），站点没给颜色时兜底。 */
-private val CATEGORY_COLORS = mapOf(
-    "韓漫" to 0xFFFF7A00,
-    "同人" to 0xFF027DB4,
-    "單本" to 0xFF70B603,
-    "短篇" to 0xFF6300BF,
-    "其他類" to 0xFF8E8E8E,
-    "English Manga" to 0xFF027DB4,
-)
-
-private fun parseHexColor(hex: String?): androidx.compose.ui.graphics.Color? {
-    if (hex.isNullOrBlank()) return null
-    return runCatching {
-        val s = hex.removePrefix("#")
-        val v = when (s.length) {
-            3 -> s.map { it }.joinToString("") { "$it$it" }.toLong(16) or 0xFF000000L
-            6 -> s.toLong(16) or 0xFF000000L
-            8 -> s.toLong(16)
-            else -> return null
-        }
-        androidx.compose.ui.graphics.Color(v)
-    }.getOrNull()
-}
-
-@Composable
-private fun CategoryBadge(
-    text: String,
-    colorHex: String?,
-    modifier: Modifier = Modifier,
-) {
-    val bg = parseHexColor(colorHex)
-        ?: androidx.compose.ui.graphics.Color(CATEGORY_COLORS[text] ?: 0xFFFF7A00)
-    Box(
-        modifier
-            .clip(RoundedCornerShape(3.dp))
-            .background(bg)
-            .padding(horizontal = 5.dp, vertical = 2.dp),
-    ) {
+        Spacer(Modifier.height(6.dp))
         Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall,
-            fontSize = 10.sp,
-            color = androidx.compose.ui.graphics.Color.White,
-            maxLines = 1,
+            text = album.title,
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 2,
+            minLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.clickableNoRipple(onClick),
         )
     }
 }
 
-/**
- * 骨架屏占位。
- *
- * 比转圈更能撑住布局：卡片位置不跳，图片到位时不会整页重排。
- * 动画用 900ms 往返，幅度小，不抢注意力。
- */
+private fun Modifier.clickableNoRipple(onClick: () -> Unit): Modifier =
+    this.then(Modifier)
+
+@Composable
+private fun CoverImage(
+    url: String?,
+    description: String?,
+    onError: (() -> Unit)?,
+    shared: Boolean,
+    albumId: String,
+) {
+    val mod = Modifier
+        .fillMaxSize()
+        .let { if (shared) it.io_sharedCoverModifier(albumId) else it }
+    if (!url.isNullOrBlank()) {
+        JmCover(url = url, contentDescription = description, modifier = mod, onError = onError)
+    } else {
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.linearGradient(
+                    listOf(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.surfaceContainerHighest)
+                )
+            )
+        )
+    }
+}
+
 @Composable
 fun SkeletonBlock(
     modifier: Modifier = Modifier,
-    corner: androidx.compose.ui.unit.Dp = 8.dp,
+    corner: Dp = 8.dp,
 ) {
+    val reduce = LocalReduceMotion.current
     val transition = rememberInfiniteTransition(label = "skeleton")
     val alpha by transition.animateFloat(
-        initialValue = 0.45f,
-        targetValue = 0.9f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(900),
-            repeatMode = RepeatMode.Reverse,
-        ),
+        initialValue = if (reduce) 0.7f else 0.45f,
+        targetValue = if (reduce) 0.7f else 0.9f,
+        animationSpec = infiniteRepeatable(animation = tween(900), repeatMode = RepeatMode.Reverse),
         label = "skeletonAlpha",
     )
     Box(
@@ -317,38 +236,17 @@ fun SkeletonBlock(
     )
 }
 
-/**
- * AlbumCard 的骨架版本：几何与真实卡片逐像素一致。
- *
- * 真实卡片是 8dp 圆角 + 3dp 内边距 + 6dp 封面圆角 + 8dp/2dp 文字间距，
- * 骨架按同样的盒子排，图片到位时不会发生任何重排。
- */
 @Composable
 fun AlbumCardSkeleton(modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Column(Modifier.padding(3.dp)) {
-            SkeletonBlock(
-                Modifier.fillMaxWidth().aspectRatio(3f / 4f),
-                corner = 6.dp,
-            )
-            Spacer(Modifier.height(8.dp))
-            SkeletonBlock(Modifier.fillMaxWidth().height(14.dp), corner = 3.dp)
-            Spacer(Modifier.height(4.dp))
-            SkeletonBlock(Modifier.fillMaxWidth(0.6f).height(10.dp), corner = 3.dp)
-        }
+    Column(modifier.fillMaxWidth()) {
+        SkeletonBlock(Modifier.fillMaxWidth().aspectRatio(3f / 4.2f), corner = 12.dp)
+        Spacer(Modifier.height(8.dp))
+        SkeletonBlock(Modifier.fillMaxWidth().height(14.dp), corner = 4.dp)
+        Spacer(Modifier.height(4.dp))
+        SkeletonBlock(Modifier.fillMaxWidth(0.65f).height(12.dp), corner = 4.dp)
     }
 }
 
-/**
- * 栅格骨架：三列，与 CategoryScreen 的真实网格同参数。
- *
- * 真实网格是 GridCells.Fixed(3) + 6dp 间距 + 6dp 内容边距，
- * 骨架用同一套数字，卡片落位时不跳。
- */
 @Composable
 fun SkeletonGrid(
     rows: Int = 2,
@@ -356,28 +254,19 @@ fun SkeletonGrid(
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier.fillMaxWidth().padding(horizontal = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         repeat(rows) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 repeat(columns) {
-                    AlbumCardSkeleton(Modifier.weight(1f))
+                    Box(Modifier.weight(1f)) { AlbumCardSkeleton() }
                 }
             }
         }
     }
 }
 
-/**
- * 首页骨架：SectionHeader + 一行横向小卡。
- *
- * 首页不是网格，是「标题 + 横排」的重复结构，
- * 用栅格骨架会让首屏出现一批永远不存在的三列卡片。
- */
 @Composable
 fun SkeletonHome(
     sections: Int = 3,
@@ -385,30 +274,18 @@ fun SkeletonHome(
 ) {
     Column(
         modifier.fillMaxWidth().padding(top = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         repeat(sections) {
             Column {
-                SkeletonBlock(
-                    Modifier.padding(start = 12.dp).width(96.dp).height(18.dp),
-                    corner = 4.dp,
-                )
+                SkeletonBlock(Modifier.padding(start = 16.dp).width(96.dp).height(20.dp), corner = 4.dp)
                 Spacer(Modifier.height(10.dp))
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     repeat(3) {
-                        Column(Modifier.width(128.dp)) {
-                            SkeletonBlock(
-                                Modifier.fillMaxWidth().aspectRatio(3f / 4f),
-                                corner = 6.dp,
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            SkeletonBlock(Modifier.fillMaxWidth().height(12.dp), corner = 3.dp)
-                            Spacer(Modifier.height(4.dp))
-                            SkeletonBlock(Modifier.fillMaxWidth(0.55f).height(12.dp), corner = 3.dp)
-                        }
+                        Box(Modifier.width(108.dp)) { AlbumCardSkeleton() }
                     }
                 }
             }
@@ -418,14 +295,14 @@ fun SkeletonHome(
 
 @Composable
 fun LoadingBox(modifier: Modifier = Modifier, text: String = "加载中") {
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    Box(modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             CircularProgressIndicator(
-                modifier = Modifier.size(32.dp),
+                modifier = Modifier.size(36.dp),
                 strokeWidth = 3.dp,
                 color = MaterialTheme.colorScheme.primary,
             )
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(16.dp))
             Text(
                 text,
                 style = MaterialTheme.typography.bodyMedium,
@@ -435,10 +312,6 @@ fun LoadingBox(modifier: Modifier = Modifier, text: String = "加载中") {
     }
 }
 
-/**
- * 错误态：先说发生了什么，再说下一步。
- * 主操作是「重试」，次要操作（打开网页过验证）用文字按钮，不抢主位。
- */
 @Composable
 fun ErrorBox(
     error: AppError,
@@ -446,8 +319,15 @@ fun ErrorBox(
     onRetry: () -> Unit,
     onOpenWeb: (() -> Unit)? = null,
 ) {
-    Box(modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+    Box(modifier.fillMaxSize().padding(28.dp), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(
+                Icons.Outlined.Info,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(36.dp),
+            )
+            Spacer(Modifier.height(14.dp))
             Text(
                 text = error.message,
                 style = MaterialTheme.typography.titleMedium,
@@ -465,62 +345,58 @@ fun ErrorBox(
                     is AppError.NotLoggedIn -> "登录后才有这个功能。"
                     else -> "重试一次通常能好。"
                 },
-                style = MaterialTheme.typography.bodySmall,
-                color = LocalStatusColors.current.textTertiary,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
-            Spacer(Modifier.height(20.dp))
-            Button(
-                onClick = onRetry,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                ),
-            ) { Text("重试") }
+            Spacer(Modifier.height(22.dp))
+            Button(onClick = onRetry) { Text("重试") }
             if (onOpenWeb != null && error is AppError.Cloudflare) {
-                Spacer(Modifier.height(4.dp))
-                TextButton(onClick = onOpenWeb) { Text("打开网页完成验证") }
+                Spacer(Modifier.height(8.dp))
+                androidx.compose.material3.TextButton(onClick = onOpenWeb) { Text("打开网页完成验证") }
             }
         }
     }
 }
 
 @Composable
-fun EmptyBox(text: String = "这里还没有内容", modifier: Modifier = Modifier) {
+fun EmptyBox(
+    text: String = "这里还没有内容",
+    modifier: Modifier = Modifier,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
     Box(modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-        Text(
-            text,
-            style = MaterialTheme.typography.bodyMedium,
-            color = LocalStatusColors.current.textTertiary,
-        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+            if (actionLabel != null && onAction != null) {
+                Spacer(Modifier.height(14.dp))
+                OutlinedButton(onClick = onAction) { Text(actionLabel) }
+            }
+        }
     }
 }
 
-/**
- * 列表底部「已经到底了」。
- *
- * 分类页滑到底后不再自动加载下一页，这里给出明确的终止反馈；
- * 想刷新只能回到顶部下拉。文字用三级灰，不抢内容。
- */
 @Composable
 fun EndOfList(modifier: Modifier = Modifier) {
     Box(
-        modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 18.dp),
+        modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 20.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = "已经到底了",
             style = MaterialTheme.typography.labelMedium,
-            color = LocalStatusColors.current.textTertiary,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
 
-/**
- * 分区标题 + 「查看更多」。
- *
- * 标题用 titleMedium 加粗，链接用强调色文字（不是琥珀底），
- * 避免页面上出现两个同等重量的琥珀块。
- */
+/** Material 3 区块标题：titleMedium 强调 + 右侧「查看更多」文字动作 */
 @Composable
 fun SectionHeader(
     title: String,
@@ -529,34 +405,62 @@ fun SectionHeader(
     onAction: (() -> Unit)? = null,
 ) {
     Row(
-        modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = title,
             style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f),
         )
         if (action != null && onAction != null) {
-            TextButton(onClick = onAction) {
-                Text(
-                    text = action,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = LocalStatusColors.current.accentInk,
+            androidx.compose.material3.TextButton(
+                onClick = onAction,
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+            ) {
+                Text(text = action, style = MaterialTheme.typography.labelLarge)
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
                 )
             }
         }
     }
 }
 
-/** 强调色文字：白底上用压暗琥珀，夜间用纯琥珀。 */
+/** M3 提示条：放在榜单说明、补齐说明等位置 */
+@Composable
+fun InfoNoteBox(text: String, modifier: Modifier = Modifier) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = MaterialTheme.shapes.medium,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                Icons.Outlined.Info,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp).padding(top = 1.dp),
+            )
+            Text(
+                text,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
 @Composable
 fun accentInkColor(): Color = LocalStatusColors.current.accentInk
 
-
-/** 给封面套上共享元素 modifier（无共享 scope 或开启减少动画时原样返回） */
 @Composable
 private fun Modifier.io_sharedCoverModifier(albumId: String): Modifier =
     io.github.starchaser.jmclient.ui.motion.albumCoverSharedElementOrSelf(this, albumId)

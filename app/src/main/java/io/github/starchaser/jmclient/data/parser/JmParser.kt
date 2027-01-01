@@ -214,7 +214,7 @@ object JmParser {
             Chapter(id = m.groupValues[1], name = name)
         }.distinctBy { it.id }
 
-        val indexed = chapters.mapIndexed { i, c -> c.copy(index = chapters.size - i) }
+        val indexed = chapters.mapIndexed { i, c -> c.copy(index = i + 1) }
 
         val album = Album(
             id = albumId,

@@ -430,6 +430,11 @@ class LocalStore(context: Context) {
         get() = sp.getBoolean(KEY_KEEP_ON, true)
         set(v) = sp.edit().putBoolean(KEY_KEEP_ON, v).apply()
 
+    /** 双指点击保存当前页到相册。默认关（防误触），可在阅读设置里打开 */
+    var twoFingerSaveEnabled: Boolean
+        get() = sp.getBoolean(KEY_TWO_FINGER_SAVE, false)
+        set(v) = sp.edit().putBoolean(KEY_TWO_FINGER_SAVE, v).apply()
+
     // ---------- 下载 ----------
 
     /** 只在 Wi-Fi 下载。默认开，避免走流量 */
@@ -639,6 +644,7 @@ class LocalStore(context: Context) {
         private const val KEY_IMG_QUALITY = "image_quality"
         private const val KEY_PRELOAD = "preload_next_chapter"
         private const val KEY_KEEP_ON = "keep_screen_on"
+        private const val KEY_TWO_FINGER_SAVE = "reader_two_finger_save"
         private const val KEY_WIFI_ONLY = "wifi_only_download"
         private const val KEY_DL_PARALLEL = "download_parallel"
         private const val KEY_HOME_SECTIONS = "home_sections"

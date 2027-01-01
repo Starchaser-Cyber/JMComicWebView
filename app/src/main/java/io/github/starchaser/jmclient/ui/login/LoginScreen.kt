@@ -107,7 +107,7 @@ fun LoginScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    containerColor = MaterialTheme.colorScheme.surface,
                 ),
             )
         },
@@ -139,7 +139,7 @@ fun LoginScreen(
                 onValueChange = { username = it; error = null },
                 label = { Text("用户名") },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = MaterialTheme.shapes.medium,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -149,7 +149,7 @@ fun LoginScreen(
                 onValueChange = { password = it; error = null },
                 label = { Text("密码") },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = MaterialTheme.shapes.medium,
                 visualTransformation = if (showPwd) VisualTransformation.None
                 else PasswordVisualTransformation(),
                 trailingIcon = {
@@ -179,7 +179,7 @@ fun LoginScreen(
             Button(
                 onClick = { submit() },
                 enabled = !loading,
-                shape = RoundedCornerShape(14.dp),
+                shape = MaterialTheme.shapes.medium,
                 modifier = Modifier.fillMaxWidth().height(48.dp),
             ) {
                 if (loading) {

@@ -18,7 +18,7 @@ fun PromoDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(20.dp),
+        shape = MaterialTheme.shapes.extraLarge,
         title = { Text(promo.title, fontWeight = FontWeight.Bold) },
         text = { Text(promo.content) },
         confirmButton = {

@@ -86,13 +86,21 @@ class NavController {
 
     val current: Route get() = stack.lastOrNull()?.route ?: tabRoute(tab)
 
-    /** 为 AnimatedContent 分支计算稳定保位 key（与栈顶 currentKey 一致） */
+    private val identityKeys = java.util.IdentityHashMap<Route, String>()
+
+    /**
+     * 为 AnimatedContent 分支计算稳定保位 key：
+     * 同一个 Route 对象实例（含 push 进栈、pop 后退场动画中的实例）始终映射到同一个 key，
+     * 避免出栈后 key 变成 route_hash 造成退出/进入两分支状态交叉覆盖。
+     */
     fun keyForRoute(r: Route): String {
-        stack.lastOrNull { it.route == r }?.let { return "entry_${it.id}" }
-        // 退场动画分支的旧页面可能刚出栈：给它独立稳定的非 tab key，绝不回落到 tab key 冲突
+        identityKeys[r]?.let { return it }
+        stack.lastOrNull { it.route === r || it.route == r }?.let { e ->
+            return "entry_${e.id}".also { identityKeys[r] = it }
+        }
         val isTab = r is Route.Home || r is Route.Category || r is Route.Search || r is Route.Shelf || r is Route.Me
         if (isTab) return "tab_${r.javaClass.simpleName}"
-        return "route_${r.toString().hashCode()}"
+        return "entry_tabroot_${r.toString().hashCode()}"
     }
 
     /** 判断该路由是否为当前可见顶层路由（后台转场中或保位分支返回 false，不挂共享 key） */
@@ -138,7 +146,9 @@ class NavController {
     }
 
     fun push(route: Route) {
-        stack.add(Entry(nextId++, route))
+        val e = Entry(nextId++, route)
+        identityKeys[route] = "entry_${e.id}"
+        stack.add(e)
     }
 
     fun pop(): Boolean {

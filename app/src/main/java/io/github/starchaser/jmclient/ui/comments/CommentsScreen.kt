@@ -41,7 +41,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
+import io.github.starchaser.jmclient.ui.component.rememberCachedListState
+import io.github.starchaser.jmclient.ui.component.rememberCachedValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,22 +73,23 @@ fun CommentsScreen(
     onBack: () -> Unit,
     onLoginRequired: () -> Unit,
 ) {
-    var comments by remember { mutableStateOf<List<Comment>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
+    var comments by rememberCachedValue("comments_$albumId") { emptyList<Comment>() }
+    var loading by remember { mutableStateOf(comments.isEmpty()) }
     var loadingMore by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf(store.commentDraft(albumId)) }
     var sendState by remember { mutableStateOf(SendState.Idle) }
     var replyTo by remember { mutableStateOf<Comment?>(null) }
-    var page by remember { mutableStateOf(1) }
-    var nextPage by remember { mutableStateOf(1) }
+    var page by rememberCachedValue("page_$albumId") { 1 }
+    var nextPage by remember { mutableStateOf(if (comments.isNotEmpty()) page + 1 else 2) }
     var errorText by remember { mutableStateOf<String?>(null) }
-    var noMore by remember { mutableStateOf(false) }
+    var noMore by remember { mutableStateOf(comments.isNotEmpty() && comments.size % 20 != 0) }
     val scope = rememberCoroutineScope()
     // 滚动位置跨页面保留：进回复/详情再返回时停在原位置
-    val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+    val listState = rememberCachedListState("comments_list_$albumId")
 
     var reloadTick by remember { mutableStateOf(0) }
     LaunchedEffect(albumId, reloadTick) {
+        if (comments.isNotEmpty() && reloadTick == 0) { loading = false; return@LaunchedEffect }
         loading = true
         try {
             comments = repo.comments(albumId, 1)
@@ -189,7 +191,7 @@ fun CommentsScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    containerColor = MaterialTheme.colorScheme.surface,
                 ),
             )
         },
@@ -218,7 +220,7 @@ fun CommentsScreen(
                             },
                             placeholder = { Text("说点什么…", style = MaterialTheme.typography.bodySmall) },
                             maxLines = 3,
-                            shape = RoundedCornerShape(18.dp),
+                            shape = MaterialTheme.shapes.large,
                             modifier = Modifier.weight(1f),
                         )
                         Spacer(Modifier.width(8.dp))
@@ -252,7 +254,7 @@ fun CommentsScreen(
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             when {
-                loading -> LoadingBox()
+                loading && comments.isEmpty() -> LoadingBox()
                 comments.isEmpty() -> {
                     if (errorText != null) ErrorBox(
                         error = AppError.Unknown(errorText!!),

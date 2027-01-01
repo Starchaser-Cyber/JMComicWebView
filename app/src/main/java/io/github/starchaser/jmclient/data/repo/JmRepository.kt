@@ -47,7 +47,7 @@ class JmRepository {
 
     // ---------- 目录 ----------
 
-    suspend fun home(): List<HomeSection> = catalog.home()
+    suspend fun home(force: Boolean = false): List<HomeSection> = catalog.home(force)
 
     /** 分类列表：内容类型 × 排序 × 时间段 */
     suspend fun category(

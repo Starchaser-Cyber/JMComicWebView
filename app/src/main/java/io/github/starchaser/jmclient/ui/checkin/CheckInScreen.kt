@@ -102,7 +102,7 @@ fun CheckInScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    containerColor = MaterialTheme.colorScheme.surface,
                 ),
             )
         },
@@ -124,13 +124,13 @@ fun CheckInScreen(
                     )
                     Spacer(Modifier.height(16.dp))
                     if (notLoggedIn) {
-                        Button(onClick = onLoginRequired, shape = RoundedCornerShape(12.dp)) {
+                        Button(onClick = onLoginRequired, shape = MaterialTheme.shapes.medium) {
                             Text("去登录")
                         }
                     } else {
                         Button(
                             onClick = { refresh++ },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = MaterialTheme.shapes.medium,
                         ) { Text("重试") }
                     }
                 }
@@ -146,7 +146,7 @@ fun CheckInScreen(
                     ) {
                         // 状态卡
                         Surface(
-                            shape = RoundedCornerShape(20.dp),
+                            shape = MaterialTheme.shapes.large,
                             color = if (i.alreadyCheckedIn) MaterialTheme.colorScheme.primaryContainer
                             else MaterialTheme.colorScheme.surfaceContainerLow,
                             modifier = Modifier.fillMaxWidth(),
@@ -202,7 +202,7 @@ fun CheckInScreen(
                                             }
                                         },
                                         enabled = !signing && i.dailyId.isNotBlank(),
-                                        shape = RoundedCornerShape(12.dp),
+                                        shape = MaterialTheme.shapes.medium,
                                     ) { Text(if (signing) "签到中…" else "签到") }
                                 }
                             }
@@ -247,7 +247,7 @@ private fun MonthGrid(checked: List<Int>) {
     val checkedSet = checked.toSet()
 
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth(),
     ) {
