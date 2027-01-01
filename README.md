@@ -263,7 +263,7 @@ JMComic+ 是一款使用 Kotlin + Jetpack Compose 开发的 Android 第三方客
 
 - **分类页刷新交互重做**：删除底部 `PageFooter`（上一页 / 下一页 / 加载更多按钮），只保留下拉刷新；滑到底自动加载下一页，彻底到底后显示静态「已经到底了」，无按钮抽搐；移除 `LocalStore.infiniteScroll` 开关。
 - **跨页面保位方案 B2**：在 `AppRoot` 引入 `rememberSaveableStateHolder()` + `SaveableStateProvider(key)`（tab 使用 `tab_<name>`，栈内页面使用 `entry_<id>`），出栈时回调 `onEntryRemoved` 清理对应保存状态；首页、分类、详情、搜索、书架、排行、评论、通知列表滚动状态全部改用 `rememberSaveable(saver = ...)` 保存。
-- **阅读器新增可拖动进度条**：底部新增 Material 3 `Slider`，支持拖拽跳转和页码同步；加入 `dragging` 闸门、`seekJob` 取消与 `dragGen` 代数保护，防止拖动与滚动回写互相干扰。
+- **阅读器进度跳转条**：底部自绘琥珀细轨 + 圆钮滑条，支持点击跳页与拖拽跳转、拖动时悬浮页码提示；配合 `seekJob` 取消与 `dragGen` 代数保护，防止拖动与滚动回写互相干扰。
 - **模拟器实测后追加修复**（commit `15ddb87`）：删除 `Slider` 的 `steps` 刻度点参数，避免 68 个刻度点糊住滑轨；修复详情页、设置、登录、签到、评论、排行、论坛、分区、未找到页等 12 处独立页面顶栏钻入状态栏的问题（移除 `windowInsets = WindowInsets(0,0,0,0)` 或按 `standalone` / `onBack != null` 区分 tab 与独立路由）；独立 push 的浏览历史和关键词搜索页补充可见返回箭头。
 - **README 与 `release-meta.json` 更新至 1.3.0**（commit `df712dc`），发布 v1.3.0 Release APK。
 
