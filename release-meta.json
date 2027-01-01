@@ -1,24 +1,29 @@
 {
-  "versionCode": 16,
-  "versionName": "1.3.3",
-  "apkUrl": "https://github.com/Starchaser-Cyber/JMComicWebView/releases/download/v1.3.3/JMComic%2B-1.3.3-release.apk",
-  "sha256": "e642400057de984f233b3d8d5d5a7963deb043273ba0706fed31ddc0de1c9f7f",
+  "versionCode": 17,
+  "versionName": "27.1",
+  "apkUrl": "https://github.com/Starchaser-Cyber/JMComicWebView/releases/download/v27.1/JMComic%2B-27.1-release.apk",
+  "sha256": "4221af0dbfc460fa64fede2fc68942dde3430ee4846c0a47e00cb431189e664d",
   "changelog": [
-    "统一登录态与书架状态：登录后切换页面不再闪回未登录，用户名与头像正确显示",
-    "修复 WebView 登录重复弹栈跳转到其他页面，原生登录改用真实 AJAX 协议",
-    "修复云端收藏路径 404 导致同步失败，进入书架自动同步收藏",
-    "历史分页拉取并自动补齐未命名、缺失封面，封面加载更稳定",
-    "收藏安全合并保护：异常空列表不误删本地收藏；启动公告同一条只弹一次窗"
+    "启用年号命名规则（27 为年号、1 为自由小版本），versionCode 升至 17，可直接覆盖升级",
+    "全面转向 Material 3（Material You）设计体系，支持浅/深主题与可选动态取色",
+    "详情页标签移动到简介与相关推荐之间，首页新增继续阅读卡片与三列榜单网格",
+    "阅读器支持整块画布双指/双击缩放、双指点击保存当前页（默认关闭）及新版亮度/进度滑条",
+    "自研 PageStateCache 保留各列表数据与滚动位置，返回不再重拉跳顶",
+    "修复跨月/跨日榜单缓存与补齐逻辑、继续阅读章节名标注与标签筛选取消问题"
   ],
   "announcement": {
-    "title": "JMComic+ 1.3.3 已发布",
-    "content": "本次更新：\n1. 登录后切换页面不再闪回未登录，昵称和头像正常显示\n2. 修复登录后跳错页面、原生登录误报密码错误\n3. 修复云端收藏同步失败，历史自动补齐标题与封面\n4. 收藏合并更安全，启动公告不再重复弹窗\n\n无广告、轻量化。内容版权归原站与作者所有。",
-    "link": ""
+    "id": "ann_27_1_m3_release",
+    "level": "important",
+    "minVersionCode": 0,
+    "title": "JMComic+ 27.1 已发布（版本号规则说明）",
+    "content": "【版本号说明】本软件启用「年号+自由小版本」命名：27 为年号（2027 年），1 为自由小版本号，不绑定月份。27.1（versionCode 17）就是接在 1.3.3（16）之后的重大更新，可直接覆盖升级，数据全部保留。\n\n【本次更新】全面改版 Material 3 界面、详情标签移至简介与相关推荐之间、阅读器整块缩放与双指点击保存、列表返回原位保留、榜单缓存与章节名修复。\n\n请勿在任何公开平台宣传本仓库。",
+    "link": "https://github.com/Starchaser-Cyber/JMComicWebView/releases/tag/v27.1"
   },
   "promo": {
     "enabled": false,
     "title": "",
     "content": "",
     "link": ""
-  }
+  },
+  "minAgreementVersion": 1
 }
