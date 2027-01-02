@@ -26,22 +26,22 @@ JMComic+ 是一款使用 Kotlin + Jetpack Compose 开发的 Android 第三方客
 
 - **前段数字 = 年号**：`27` 代表 2027 年发布的版本（明年对应 `28`，以此类推）。
 - **后段数字 = 自由命名的小版本**：`1` 是该年号下本次自由命名的小版本号，用于区分同一年内的不同迭代版本（后续顺序递增，如 `27.2`、`27.3` 等，不绑定月份）。
-- **内部递增号 `versionCode` 保持严格递增**：1.3.3 的 `versionCode` 为 `16`，27.1 为 `17`，当前 27.2 为 `18`。安卓系统与 App 内更新检查只按 `versionCode` 判断新旧，因此 27.x 接在 `1.3.3` 之后，所有 1.1.0 ~ 1.3.3 用户都能**直接覆盖升级，收藏、历史、下载与设置全部保留**。
+- **内部递增号 `versionCode` 保持严格递增**：1.3.3 的 `versionCode` 为 `16`，27.1 为 `17`，当前 27.3 为 `19`。安卓系统与 App 内更新检查只按 `versionCode` 判断新旧，因此 27.x 接在 `1.3.3` 之后，所有 1.1.0 ~ 1.3.3 用户都能**直接覆盖升级，收藏、历史、下载与设置全部保留**。
 
 ---
 
 ## 📥 下载与安装
 
-### 当前版本：**27.2（重大更新）**（versionCode 18）
+### 当前版本：**27.3**（versionCode 19）
 
 - **下载页面**：[GitHub Releases](https://github.com/Starchaser-Cyber/JMComicWebView/releases)
-- **直接下载 APK**：[JMComic+-27.2-release.apk](https://github.com/Starchaser-Cyber/JMComicWebView/releases/download/v27.2/JMComic%2B-27.2-release.apk)
+- **直接下载 APK**：[JMComic+-27.3-release.apk](https://github.com/Starchaser-Cyber/JMComicWebView/releases/download/v27.3/JMComic%2B-27.3-release.apk)
 
 | 项目 | 值 |
 | --- | --- |
-| 文件名 | `JMComic+-27.2-release.apk` |
-| 文件大小 | 53712119 字节（约 51.22 MB） |
-| SHA-256 | `f660745b668b29a8d6d47ff26f2ffe3f940bc4f522982549414f91972eefa054` |
+| 文件名 | `JMComic+-27.3-release.apk` |
+| 文件大小 | 53,728,503 字节（约 51.24 MB） |
+| SHA-256 | `0bd1a96fdb0a47de4fc7f348f4d43ad88f57a88dee56ad1f866f292e85a9253f` |
 | 最低系统要求 | Android 10（API 29）及以上 |
 | 目标系统版本 | Android 15+（compileSdk 37 / targetSdk 37） |
 
@@ -162,6 +162,12 @@ JMComic+ 是一款使用 Kotlin + Jetpack Compose 开发的 Android 第三方客
 ---
 
 ## 📝 更新记录
+
+## v27.3 更新日志（2027-01-02 · 分类页筛选栏自动收展）
+
+- **分类页筛选栏自动收展**：在作品列表上上滑时，三行筛选胶囊（类型/排序/时间）和「高级筛选」栏跟随手势向上收起；手指下滑时筛选栏跟随展开，不用滑回最顶部。
+- **松手自动归位**：手势松开（或惯性滚动结束）后，按滑动方向自动平滑吸附到完全展开或完全收起，不卡在半截、不反复抖动。
+- **常驻入口**：顶部「分类」标题栏与右上角筛选图标始终保留；切换筛选条件或下拉刷新时自动展开筛选区。
 
 ### v27.2（2027-01-02 · versionCode 18 · 首页重做与动效重塑）
 
