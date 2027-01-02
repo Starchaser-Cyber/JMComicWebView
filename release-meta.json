@@ -1,19 +1,18 @@
 {
-  "versionCode": 20,
-  "versionName": "27.3.1",
-  "apkUrl": "https://github.com/Starchaser-Cyber/JMComicWebView/releases/download/v27.3.1/JMComic%2B-27.3.1-release.apk",
-  "sha256": "1059b97f1f7b36a1d56d87d4efacef0fd2517dcf8fa6fa623d883109a366e3e8",
+  "versionCode": 21,
+  "versionName": "27.3.2",
+  "apkUrl": "https://github.com/Starchaser-Cyber/JMComicWebView/releases/download/v27.3.2/JMComic%2B-27.3.2-release.apk",
+  "sha256": "c9020202eb9791ff974d98840eb51ef2a7b875c5c83e8d4b8cac599146d55456",
   "changelog": [
-    "修复分类页第一页后误显示「已经到底了」：列表触底前自动加载下一页",
-    "翻页时底部显示加载中；失败可点击重试（第 x/y 页），也可手动加载更多",
-    "只有到最后一页或连续返回重复数据时才显示结束标记；切换筛选重置翻页状态",
-    "聚合列表翻页保护，避免空页造成页码错乱"
+    "修复首页/分类/搜索/书架/我的切换时闪一下：标签页保持存活，不再销毁重建整页",
+    "切换标签不再触发淡出淡入过渡；滚动位置、筛选栏状态与已加载列表原样保留",
+    "切标签自动收起键盘与焦点；进入详情页返回仍可恢复状态"
   ],
   "announcement": {
-    "id": "ann_27_3_1_pagination",
-    "title": "JMComic+ 27.3.1 已发布：修复分类页翻页",
-    "content": "27.3.1 已上线：分类页现在自动加载下一页，不再在第一页后显示「已经到底了」。更新详情请查看 GitHub Release v27.3.1。",
-    "link": "https://github.com/Starchaser-Cyber/JMComicWebView/releases/tag/v27.3.1",
+    "id": "ann_27_3_2_tab_flicker",
+    "title": "JMComic+ 27.3.2 已发布：修复底部标签切换闪屏",
+    "content": "27.3.2 已上线：底部标签切换不再整页重建，切回时滚动位置与列表状态保持不变，消除切换时闪一下。更新详情请查看 GitHub Release v27.3.2。",
+    "link": "https://github.com/Starchaser-Cyber/JMComicWebView/releases/tag/v27.3.2",
     "level": "info",
     "minVersionCode": 0
   },

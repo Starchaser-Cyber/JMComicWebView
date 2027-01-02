@@ -31,18 +31,28 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import io.github.starchaser.jmclient.ui.announcement.AnnouncementScreen
 import io.github.starchaser.jmclient.ui.popup.InstallReadyDialog
@@ -246,6 +256,9 @@ private fun AppRoot(
     Box(Modifier.fillMaxSize()) {
         androidx.compose.animation.AnimatedContent(
             targetState = current,
+            // 五个底部 tab 共用同一个内容 key：tab 之间切换不重建 MainScaffold、不跑淡出淡入，
+            // 只切换可见 tab，避免整页销毁重建造成的闪屏。
+            contentKey = { route -> if (isMainTabRoute(route)) "main_tabs" else nav.keyForRoute(route) },
             transitionSpec = {
                 val initialTab = initialState is Route.Home || initialState is Route.Category || initialState is Route.Search || initialState is Route.Shelf || initialState is Route.Me
                 val targetTab = targetState is Route.Home || targetState is Route.Category || targetState is Route.Search || targetState is Route.Shelf || targetState is Route.Me
@@ -276,7 +289,7 @@ private fun AppRoot(
             },
             label = "routeTransition",
         ) { targetRoute ->
-            val branchKey = nav.keyForRoute(targetRoute)
+            val branchKey = if (isMainTabRoute(targetRoute)) "main_tabs" else nav.keyForRoute(targetRoute)
             stateHolder.SaveableStateProvider(branchKey) {
                 androidx.compose.runtime.CompositionLocalProvider(
                     io.github.starchaser.jmclient.ui.component.LocalPageEntryKey provides branchKey,
@@ -514,6 +527,7 @@ private fun AppRoot(
                     nav, repo, store, loginUrl, accountRefresh,
                     syncCoordinator = syncCoordinator,
                     unreadCount = unread,
+                    stateHolder = stateHolder,
                 )
             }
         }
@@ -572,6 +586,7 @@ private fun MainScaffold(
     accountRefresh: Int,
     syncCoordinator: io.github.starchaser.jmclient.data.sync.SyncCoordinator,
     unreadCount: Int = 0,
+    stateHolder: SaveableStateHolder,
 ) {
     // 收藏同步与登录回调共享同一个协调器，避免重复任务
     val syncEngine = remember {
@@ -579,6 +594,13 @@ private fun MainScaffold(
     }
     // 返回键：在非首页 tab 时先回到首页，而不是直接退出应用
     BackHandler(enabled = nav.tab != MainTab.Home) { nav.selectTab(MainTab.Home) }
+    // 切 tab 时收起键盘并清除焦点，避免保活页面里的输入框继续占焦点
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(nav.tab) {
+        focusManager.clearFocus(force = true)
+        keyboard?.hide()
+    }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
         bottomBar = {
@@ -620,8 +642,10 @@ private fun MainScaffold(
         },
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
-            // 每个 tab 的根页面由 AppRoot 的 SaveableStateProvider 按 tab_<name> 分别保存
-            when (nav.tab) {
+            // 五个 tab 首次访问后保持组合、只显示当前选中项：
+            // 切回时不重建页面树，避免图片/列表重新加载闪一下。
+            KeepAliveTabHost(selected = nav.tab, stateHolder = stateHolder) { tab ->
+            when (tab) {
                 MainTab.Home -> HomeScreen(
                     repo = repo,
                     store = store,
@@ -685,6 +709,50 @@ private fun MainScaffold(
                     onOpenNotifications = { nav.push(Route.Notifications) },
                 )
             }
+            }
+        }
+    }
+}
+
+private fun isMainTabRoute(route: Route): Boolean =
+    route is Route.Home || route is Route.Category || route is Route.Search ||
+        route is Route.Shelf || route is Route.Me
+
+/**
+ * 底部 tab 保活宿主：
+ * - 已访问过的 tab 首次之后一直留在组合里，切走只取消放置（不绘制、不响应触摸、不进无障碍树）；
+ * - 切回来直接重新放置，不重建 Composable、不重跑 remember/LaunchedEffect，不闪屏；
+ * - 每个 tab 用独立的 SaveableStateProvider，推入详情页再返回仍能还原状态。
+ */
+@Composable
+private fun KeepAliveTabHost(
+    selected: MainTab,
+    stateHolder: SaveableStateHolder,
+    content: @Composable (MainTab) -> Unit,
+) {
+    val visited = remember { mutableStateListOf(MainTab.Home) }
+    SideEffect { if (selected !in visited) visited.add(selected) }
+    val shown: List<MainTab> = if (selected in visited) visited else visited + selected
+    Layout(
+        content = {
+            shown.forEach { t ->
+                key(t) {
+                    stateHolder.SaveableStateProvider("tab_${t.name}") {
+                        CompositionLocalProvider(
+                            io.github.starchaser.jmclient.ui.component.LocalPageEntryKey provides "tab_${t.name}",
+                        ) { content(t) }
+                    }
+                }
+            }
+        },
+    ) { measurables, constraints ->
+        val placeables = measurables.map { it.measure(constraints) }
+        val selIndex = shown.indexOf(selected).coerceAtLeast(0)
+        val sel = placeables.getOrNull(selIndex)
+        val w = constraints.constrainWidth(sel?.width ?: 0)
+        val h = constraints.constrainHeight(sel?.height ?: 0)
+        layout(w, h) {
+            if (sel != null) sel.place(0, 0)
         }
     }
 }

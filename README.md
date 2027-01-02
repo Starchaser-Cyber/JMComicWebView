@@ -26,22 +26,22 @@ JMComic+ 是一款使用 Kotlin + Jetpack Compose 开发的 Android 第三方客
 
 - **前段数字 = 年号**：`27` 代表 2027 年发布的版本（明年对应 `28`，以此类推）。
 - **后段数字 = 自由命名的小版本**：`1` 是该年号下本次自由命名的小版本号，用于区分同一年内的不同迭代版本（后续顺序递增，如 `27.2`、`27.3` 等，不绑定月份）。
-- **内部递增号 `versionCode` 保持严格递增**：1.3.3 的 `versionCode` 为 `16`，27.1 为 `17`，当前 27.3.1 为 `20`。安卓系统与 App 内更新检查只按 `versionCode` 判断新旧，因此 27.x 接在 `1.3.3` 之后，所有 1.1.0 ~ 1.3.3 用户都能**直接覆盖升级，收藏、历史、下载与设置全部保留**。
+- **内部递增号 `versionCode` 保持严格递增**：1.3.3 的 `versionCode` 为 `16`，27.1 为 `17`，当前 27.3.2 为 `21`。安卓系统与 App 内更新检查只按 `versionCode` 判断新旧，因此 27.x 接在 `1.3.3` 之后，所有 1.1.0 ~ 1.3.3 用户都能**直接覆盖升级，收藏、历史、下载与设置全部保留**。
 
 ---
 
 ## 📥 下载与安装
 
-### 当前版本：**27.3.1**（versionCode 20）
+### 当前版本：**27.3.2**（versionCode 21）
 
 - **下载页面**：[GitHub Releases](https://github.com/Starchaser-Cyber/JMComicWebView/releases)
-- **直接下载 APK**：[JMComic+-27.3.1-release.apk](https://github.com/Starchaser-Cyber/JMComicWebView/releases/download/v27.3.1/JMComic%2B-27.3.1-release.apk)
+- **直接下载 APK**：[JMComic+-27.3.2-release.apk](https://github.com/Starchaser-Cyber/JMComicWebView/releases/download/v27.3.2/JMComic%2B-27.3.2-release.apk)
 
 | 项目 | 值 |
 | --- | --- |
-| 文件名 | `JMComic+-27.3.1-release.apk` |
+| 文件名 | `JMComic+-27.3.2-release.apk` |
 | 文件大小 | 53,744,887 字节（约 51.26 MB） |
-| SHA-256 | `1059b97f1f7b36a1d56d87d4efacef0fd2517dcf8fa6fa623d883109a366e3e8` |
+| SHA-256 | `c9020202eb9791ff974d98840eb51ef2a7b875c5c83e8d4b8cac599146d55456` |
 | 最低系统要求 | Android 10（API 29）及以上 |
 | 目标系统版本 | Android 15+（compileSdk 37 / targetSdk 37） |
 
@@ -162,6 +162,13 @@ JMComic+ 是一款使用 Kotlin + Jetpack Compose 开发的 Android 第三方客
 ---
 
 ## 📝 更新记录
+
+## v27.3.2 更新日志（2027-01-02 · 修复底部标签切换闪屏）
+
+- **标签切换不再闪一下**：首页 / 分类 / 搜索 / 书架 / 我的之间切换时不再销毁重建整页，已访问过的标签保持组合只切换显示，消除切页瞬间的空白/闪屏。
+- **状态保留**：切换后返回，列表滚动位置、分类页筛选栏收起状态、已加载的数据都原样保留，不再重新加载第一页。
+- **移除标签间淡出淡入过渡**：五个标签共用同一内容容器，切换即时完成；进入详情页/返回的转场保持不变。
+- **细节**：切标签时自动收起键盘并清除输入焦点；推入详情页再返回仍正常恢复各标签状态。
 
 ## v27.3.1 更新日志（2027-01-02 · 分类页翻页修复）
 
