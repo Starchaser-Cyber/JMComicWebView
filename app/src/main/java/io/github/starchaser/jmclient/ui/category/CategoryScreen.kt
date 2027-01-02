@@ -241,6 +241,20 @@ fun CategoryScreen(
         }
     }
 
+    // 触底自动加载下一页（距底部不足 6 项时触发）
+    val reachedCategoryEnd by remember {
+        androidx.compose.runtime.derivedStateOf {
+            val total = gridState.layoutInfo.totalItemsCount
+            val last = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            total > 12 && last >= total - 6
+        }
+    }
+    LaunchedEffect(reachedCategoryEnd, albums.size, st.page, st.totalPage, st.loadingMore, st.loading) {
+        if (reachedCategoryEnd && !loading && albums.isNotEmpty()) {
+            vm.loadMore()
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -367,8 +381,27 @@ fun CategoryScreen(
                                     }
                                 }
                             }
-                            item(key = "end_marker", span = { GridItemSpan(maxLineSpan) }) {
-                                EndOfList()
+                            when {
+                                st.loadingMore -> item(key = "loading_more", span = { GridItemSpan(maxLineSpan) }) {
+                                    Box(Modifier.fillMaxWidth().padding(18.dp), contentAlignment = Alignment.Center) {
+                                        androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(26.dp), strokeWidth = 2.dp)
+                                    }
+                                }
+                                st.loadMoreError -> item(key = "load_more_error", span = { GridItemSpan(maxLineSpan) }) {
+                                    Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
+                                        TextButton(onClick = { vm.loadMore() }) { Text("下一页加载失败 · 点击重试（第 ${st.page + 1}/${st.totalPage} 页）") }
+                                    }
+                                }
+                                st.endReached || st.page >= st.totalPage -> item(key = "end_marker", span = { GridItemSpan(maxLineSpan) }) {
+                                    EndOfList()
+                                }
+                                else -> item(key = "load_more_btn", span = { GridItemSpan(maxLineSpan) }) {
+                                    Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
+                                        androidx.compose.material3.OutlinedButton(onClick = { vm.loadMore() }) {
+                                            Text("加载更多（第 ${st.page + 1}/${st.totalPage} 页）")
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

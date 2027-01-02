@@ -1,18 +1,19 @@
 {
-  "versionCode": 19,
-  "versionName": "27.3",
-  "apkUrl": "https://github.com/Starchaser-Cyber/JMComicWebView/releases/download/v27.3/JMComic%2B-27.3-release.apk",
-  "sha256": "0bd1a96fdb0a47de4fc7f348f4d43ad88f57a88dee56ad1f866f292e85a9253f",
+  "versionCode": 20,
+  "versionName": "27.3.1",
+  "apkUrl": "https://github.com/Starchaser-Cyber/JMComicWebView/releases/download/v27.3.1/JMComic%2B-27.3.1-release.apk",
+  "sha256": "1059b97f1f7b36a1d56d87d4efacef0fd2517dcf8fa6fa623d883109a366e3e8",
   "changelog": [
-    "分类页筛选栏自动收展：上滑收起筛选胶囊与高级筛选栏，下滑自动展开",
-    "松手后按滑动方向平滑吸附到全开或全收，不卡半截",
-    "顶部标题栏与筛选入口常驻，切换筛选或下拉刷新自动展开"
+    "修复分类页第一页后误显示「已经到底了」：列表触底前自动加载下一页",
+    "翻页时底部显示加载中；失败可点击重试（第 x/y 页），也可手动加载更多",
+    "只有到最后一页或连续返回重复数据时才显示结束标记；切换筛选重置翻页状态",
+    "聚合列表翻页保护，避免空页造成页码错乱"
   ],
   "announcement": {
-    "id": "ann_27_3_filter_collapse",
-    "title": "JMComic+ 27.3 已发布：分类页筛选栏支持上滑收起、下滑展开",
-    "content": "27.3 已上线：在分类页上滑浏览作品时，筛选栏会自动收起腾出空间；手指下滑即可展开筛选。更新详情请查看 GitHub Release v27.3。",
-    "link": "https://github.com/Starchaser-Cyber/JMComicWebView/releases/tag/v27.3",
+    "id": "ann_27_3_1_pagination",
+    "title": "JMComic+ 27.3.1 已发布：修复分类页翻页",
+    "content": "27.3.1 已上线：分类页现在自动加载下一页，不再在第一页后显示「已经到底了」。更新详情请查看 GitHub Release v27.3.1。",
+    "link": "https://github.com/Starchaser-Cyber/JMComicWebView/releases/tag/v27.3.1",
     "level": "info",
     "minVersionCode": 0
   },

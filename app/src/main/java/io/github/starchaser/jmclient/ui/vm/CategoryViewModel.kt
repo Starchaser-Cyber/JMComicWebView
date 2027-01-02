@@ -28,6 +28,9 @@ data class CategoryState(
     val page: Int = 1,
     val totalPage: Int = 1,
     val loading: Boolean = false,
+    val loadingMore: Boolean = false,
+    val loadMoreError: Boolean = false,
+    val endReached: Boolean = false,
     val refreshing: Boolean = false,
     val error: AppError? = null,
     val type: ContentType = ContentType.All,
@@ -70,8 +73,11 @@ class CategoryViewModel(
                     it.copy(
                         albums = r.albums,
                         page = 1,
-                        totalPage = r.totalPage,
+                        totalPage = r.totalPage.coerceAtLeast(1),
                         loading = false,
+                        loadingMore = false,
+                        loadMoreError = false,
+                        endReached = r.albums.isEmpty() || r.totalPage <= 1,
                         // 新列表加载成功后，如果之前有保存的位置且是同一筛选，保留位置
                         // 否则重置到顶部（筛选变更时应该回顶）
                         firstVisibleIndex = if (force) 0 else it.firstVisibleIndex,
@@ -103,8 +109,11 @@ class CategoryViewModel(
                     it.copy(
                         albums = r.albums,
                         page = 1,
-                        totalPage = r.totalPage,
+                        totalPage = r.totalPage.coerceAtLeast(1),
                         refreshing = false,
+                        loadingMore = false,
+                        loadMoreError = false,
+                        endReached = r.albums.isEmpty() || r.totalPage <= 1,
                         firstVisibleIndex = 0,
                         firstVisibleOffset = 0,
                     )
@@ -122,23 +131,42 @@ class CategoryViewModel(
 
     /** 加载更多（追加） */
     fun loadMore() {
-        if (_state.value.loading || _state.value.page >= _state.value.totalPage || moreJob?.isActive == true) return
+        val s0 = _state.value
+        if (s0.loading || s0.refreshing || s0.loadingMore || s0.endReached) return
+        if (s0.page >= s0.totalPage) {
+            _state.update { it.copy(endReached = true) }
+            return
+        }
+        if (moreJob?.isActive == true) return
+        val expectedKey = cacheKey
         moreJob = viewModelScope.launch {
-            val nextPage = _state.value.page + 1
+            val startPage = _state.value.page.coerceAtLeast(1)
+            _state.update { it.copy(loadingMore = true, loadMoreError = false) }
             try {
-                val r = with(_state.value) {
-                    activeTag?.let { repo.byTag(it, nextPage) }
-                        ?: repo.category(type, sort, range, nextPage)
-                }
-                _state.update {
-                    it.copy(
-                        albums = (it.albums + r.albums).distinctBy { a -> a.id },
-                        page = nextPage,
-                        totalPage = r.totalPage,
+                val r = if (s0.activeTag != null) repo.byTag(s0.activeTag, startPage + 1)
+                else repo.category(s0.type, s0.sort, s0.range, startPage + 1)
+                val nextPage = startPage + 1
+                if (cacheKey != expectedKey) return@launch
+                _state.update { cur ->
+                    val merged = (cur.albums + r.albums).distinctBy { a -> a.id }
+                    val allDup = r.albums.isEmpty() || merged.size == cur.albums.size
+                    val tp = if (allDup) nextPage else r.totalPage.coerceAtLeast(nextPage)
+                    cur.copy(
+                        albums = merged,
+                        page = if (allDup) cur.page else nextPage,
+                        totalPage = tp,
+                        loadingMore = false,
+                        loadMoreError = false,
+                        endReached = allDup || nextPage >= tp,
                     )
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                _state.update { it.copy(loadingMore = false) }
+                throw e
             } catch (_: Exception) {
-                // 加载更多失败静默处理，用户再滑会重试
+                if (cacheKey == expectedKey) {
+                    _state.update { it.copy(loadingMore = false, loadMoreError = true) }
+                }
             }
         }
     }
@@ -164,6 +192,10 @@ class CategoryViewModel(
                 // 筛选变更时清空列表和位置，重新加载
                 albums = emptyList(),
                 page = 1,
+                totalPage = 1,
+                loadingMore = false,
+                loadMoreError = false,
+                endReached = false,
                 firstVisibleIndex = 0,
                 firstVisibleOffset = 0,
             )

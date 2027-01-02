@@ -130,11 +130,13 @@ fun AggregationScreen(
                 val r = fetch(next)
                 val known = albums.map { it.id }.toSet()
                 val fresh = r.albums.filter { it.id !in known }
-                if (fresh.isNotEmpty()) {
-                    albums = albums + fresh
+                if (fresh.isEmpty()) {
+                    totalPage = page
+                } else {
+                    albums = (albums + fresh).distinctBy { it.id }
                     page = next
+                    totalPage = r.totalPage.coerceAtLeast(next)
                 }
-                totalPage = r.totalPage
             } catch (_: Exception) {
             } finally {
                 loadingMore = false
