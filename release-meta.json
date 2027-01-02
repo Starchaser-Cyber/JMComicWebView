@@ -1,23 +1,23 @@
 {
-  "versionCode": 17,
-  "versionName": "27.1",
-  "apkUrl": "https://github.com/Starchaser-Cyber/JMComicWebView/releases/download/v27.1/JMComic%2B-27.1-release.apk",
-  "sha256": "4221af0dbfc460fa64fede2fc68942dde3430ee4846c0a47e00cb431189e664d",
+  "versionCode": 18,
+  "versionName": "27.2",
+  "apkUrl": "https://github.com/Starchaser-Cyber/JMComicWebView/releases/download/v27.2/JMComic%2B-27.2-release.apk",
+  "sha256": "f660745b668b29a8d6d47ff26f2ffe3f940bc4f522982549414f91972eefa054",
   "changelog": [
-    "启用年号命名规则（27 为年号、1 为自由小版本），versionCode 升至 17，可直接覆盖升级",
-    "全面转向 Material 3（Material You）设计体系，支持浅/深主题与可选动态取色",
-    "详情页标签移动到简介与相关推荐之间，首页新增继续阅读卡片与三列榜单网格",
-    "阅读器支持整块画布双指/双击缩放、双指点击保存当前页（默认关闭）及新版亮度/进度滑条",
-    "自研 PageStateCache 保留各列表数据与滚动位置，返回不再重拉跳顶",
-    "修复跨月/跨日榜单缓存与补齐逻辑、继续阅读章节名标注与标签筛选取消问题"
+    "首页重做：顶部搜索栏、继续阅读、榜单独立切换、各模块并发加载互不等齐",
+    "新增首页本地快照，冷启动立即展示上次内容，后台静默更新",
+    "页面请求 7 秒超时快速切换镜像并记住最快线路，不再久等骨架屏",
+    "固定品牌琥珀主题，去掉动态取色避免蓝紫色串色",
+    "动效全面重做：M3 标准曲线、去掉飞行与重影，跳页不再长距离滚动",
+    "阅读器支持整块画布缩放与可选的双指点击保存"
   ],
   "announcement": {
-    "id": "ann_27_1_m3_release",
+    "id": "ann_27_2_home_motion",
+    "title": "JMComic+ 27.2 已发布（首页与动效大改）",
+    "content": "27.2 重点解决了首页加载慢、骨架屏久挂和转场动画不好用的问题：\n\n• 首页重做：搜索栏前置、榜单一键切换，各模块独立加载\n• 秒开体验：自动保存首页快照，重启立即显示内容\n• 更快换线：7 秒超时自动切镜像并记忆最快线路\n• 固定琥珀金主题，不再随壁纸变蓝紫\n• 动画重做：M3 标准曲线，去掉封面飞行与重影\n\n直接在应用内更新，或到 GitHub Releases 下载覆盖安装。",
+    "link": "https://github.com/Starchaser-Cyber/JMComicWebView/releases/tag/v27.2",
     "level": "important",
-    "minVersionCode": 0,
-    "title": "JMComic+ 27.1 已发布（版本号规则说明）",
-    "content": "【版本号说明】本软件启用「年号+自由小版本」命名：27 为年号（2027 年），1 为自由小版本号，不绑定月份。27.1（versionCode 17）就是接在 1.3.3（16）之后的重大更新，可直接覆盖升级，数据全部保留。\n\n【本次更新】全面改版 Material 3 界面、详情标签移至简介与相关推荐之间、阅读器整块缩放与双指点击保存、列表返回原位保留、榜单缓存与章节名修复。\n\n请勿在任何公开平台宣传本仓库。",
-    "link": "https://github.com/Starchaser-Cyber/JMComicWebView/releases/tag/v27.1"
+    "minVersionCode": 0
   },
   "promo": {
     "enabled": false,
