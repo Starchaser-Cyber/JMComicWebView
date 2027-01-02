@@ -49,6 +49,8 @@ class JmRepository {
 
     suspend fun home(force: Boolean = false): List<HomeSection> = catalog.home(force)
 
+    suspend fun homeSection(key: String, force: Boolean = false): HomeSection? = catalog.homeSection(key, force)
+
     /** 分类列表：内容类型 × 排序 × 时间段 */
     suspend fun category(
         type: io.github.starchaser.jmclient.data.model.ContentType,

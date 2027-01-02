@@ -17,20 +17,19 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -39,12 +38,11 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -63,6 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.starchaser.jmclient.data.model.Album
@@ -71,20 +70,32 @@ import io.github.starchaser.jmclient.data.repo.JmRepository
 import io.github.starchaser.jmclient.data.store.LibraryStore
 import io.github.starchaser.jmclient.data.store.LocalStore
 import io.github.starchaser.jmclient.ui.component.AlbumCard
+import io.github.starchaser.jmclient.ui.component.AlbumCardSmall
 import io.github.starchaser.jmclient.ui.component.EmptyBox
 import io.github.starchaser.jmclient.ui.component.ErrorBox
-import io.github.starchaser.jmclient.ui.component.SectionHeader
-import io.github.starchaser.jmclient.ui.component.SkeletonHome
+import io.github.starchaser.jmclient.ui.component.JmCover
+import io.github.starchaser.jmclient.ui.component.SkeletonGrid
 import io.github.starchaser.jmclient.ui.component.rememberCachedListState
 import io.github.starchaser.jmclient.ui.vm.HomeViewModel
 import io.github.starchaser.jmclient.ui.vm.VmFactory
 
+private val HOME_LABELS = linkedMapOf(
+    "latest" to "最近更新",
+    "mv-t" to "日排行",
+    "mv-w" to "周排行",
+    "mv-m" to "月排行",
+    "tf-a" to "最多喜欢",
+    "mv-a" to "最多观看",
+)
+
 /**
- * 首页（Material 3）：
- *  - 顶部品牌栏（琥珀圆角标记 + JMComic+ + 搜索/通知）
- *  - 继续阅读主卡片（primaryContainer 色调卡 + 进度条 + Filled 播放按钮）
- *  - 横向 FilterChip 快速定位各榜单模块
- *  - 各模块：SectionHeader + 三列封面网格（详情返回原位保留）
+ * 首页（重设计版，Material 3）：
+ *  - 顶栏：品牌琥珀标记 + 搜索 / 通知（消息红点）
+ *  - 顶部搜索框（直达搜索 Tab，48dp 以上触控热区）
+ *  - 继续阅读主卡：无历史时不硬占位；有历史时一键续读
+ *  - 榜单分段 FilterChip：点哪个榜就只看哪个榜的完整三列网格，不再把 6 个榜单全部堆成一屏长列表
+ *  - 渐进加载：哪个榜单先回来先显示哪个，单榜失败原地重试，骨架屏只出现在对应模块且不整页锁死
+ *  - 底部保留其它榜单横向速览，方便顺手发现
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -108,12 +119,21 @@ fun HomeScreen(
     val localStore = store ?: remember { LocalStore(homeCtx) }
     val st by vm.state.collectAsState()
     val library by LibraryStore.state.collectAsState()
+    val listState = rememberCachedListState("home_main_v2")
 
     val sections = st.sections
-    val loading = st.loading
-    val error = st.error
-    val refreshing = st.refreshing
-    val listState = rememberCachedListState("home_main")
+    val hidden = remember(homeLayoutTick) { localStore.homeHiddenSections() }
+    val order = remember(homeLayoutTick) { localStore.homeSectionOrder() }
+
+    // 模块顺序以用户设置优先，缺省补齐默认顺序
+    val effectiveKeys = remember(order) {
+        (order + HOME_LABELS.keys).distinct().filter { it in HOME_LABELS.keys }
+    }
+    val visibleKeys = effectiveKeys.filter { it !in hidden }
+    var selectedKey by remember { mutableStateOf("latest") }
+    if (selectedKey !in visibleKeys && visibleKeys.isNotEmpty()) {
+        selectedKey = visibleKeys.first()
+    }
 
     Scaffold(
         topBar = {
@@ -136,8 +156,12 @@ fun HomeScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = onOpenSearch) {
-                        Icon(Icons.Default.Search, contentDescription = "搜索")
+                    IconButton(onClick = { vm.load(force = true) }, enabled = !st.refreshing) {
+                        if (st.refreshing) {
+                            androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Default.Refresh, contentDescription = "刷新首页", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                     IconButton(onClick = onOpenNotifications) {
                         if (unreadCount > 0) {
@@ -148,9 +172,6 @@ fun HomeScreen(
                             Icon(Icons.Default.Notifications, contentDescription = "通知")
                         }
                     }
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Default.Settings, contentDescription = "设置")
-                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
             )
@@ -158,129 +179,183 @@ fun HomeScreen(
         containerColor = MaterialTheme.colorScheme.surface,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
     ) { pad ->
-        Box(Modifier.padding(pad).fillMaxSize()) {
-            when {
-                loading && sections.isEmpty() -> SkeletonHome(sections = 3)
-                error != null && sections.isEmpty() -> ErrorBox(
-                    error = error!!,
-                    onRetry = { vm.load(force = true) },
-                    onOpenWeb = onOpenWeb,
-                )
-                sections.isEmpty() -> EmptyBox(
-                    "暂时没拉到首页内容",
-                    actionLabel = "重新加载",
-                    onAction = { vm.load(force = true) },
-                )
-                else -> {
-                    val order = remember(homeLayoutTick) { localStore.homeSectionOrder() }
-                    val hidden = remember(homeLayoutTick) { localStore.homeHiddenSections() }
-                    var activeChip by remember { mutableStateOf("latest") }
-                    var rotationMap by remember { mutableStateOf(mapOf<String, Int>()) }
-                    val orderedSections = order.mapNotNull { k ->
-                        sections.firstOrNull { it.key == k || (k == "mv-m" && it.key.isBlank() && it.title == "月排行") }
-                    }.filter { it.key !in hidden }
-
-                    PullToRefreshBox(
-                        isRefreshing = refreshing,
-                        onRefresh = { vm.load(force = true) },
-                        modifier = Modifier.fillMaxSize(),
+        LazyColumn(
+                state = listState,
+                modifier = Modifier.padding(pad).fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 28.dp),
+            ) {
+                // 1. 顶部搜索栏
+                item(key = "search_bar") {
+                    Surface(
+                        onClick = onOpenSearch,
+                        shape = RoundedCornerShape(28.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                            .heightIn(min = 52.dp),
                     ) {
-                        LazyVerticalGrid(
-                            state = io.github.starchaser.jmclient.ui.component.rememberCachedGridState("home_grid"),
-                            columns = GridCells.Fixed(3),
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 28.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
-                            modifier = Modifier.fillMaxSize(),
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            // 由本地列表状态驱动保位（flatItems 索引稳定）
-                            item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }, key = "hero") {
-                                ContinueReadingHero(
-                                    favorites = library.favorites,
-                                    history = library.history,
-                                    onOpenAlbum = onOpenAlbum,
-                                    onRead = onRead,
-                                )
-                            }
-                            item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }, key = "chips") {
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
-                                    item {
-                                        FilterChip(
-                                            selected = activeChip == "all",
-                                            onClick = { activeChip = "all" },
-                                            label = { Text("全部") },
-                                            leadingIcon = if (activeChip == "all") ({ Icon(Icons.Default.Check, null, Modifier.size(16.dp)) }) else null,
-                                        )
-                                    }
-                                    items(orderedSections, key = { "chip_" + it.key }) { sec ->
-                                        FilterChip(
-                                            selected = activeChip == sec.key,
-                                            onClick = { activeChip = if (activeChip == sec.key) "all" else sec.key },
-                                            label = { Text(sec.title) },
-                                        )
-                                    }
-                                    item {
-                                        FilterChip(
-                                            selected = false,
-                                            onClick = { showModuleEditor = true },
-                                            label = { Text("管理模块") },
-                                            leadingIcon = { Icon(Icons.Default.Tune, null, Modifier.size(16.dp)) },
-                                        )
-                                    }
-                                }
-                            }
+                            Icon(
+                                Icons.Default.Search,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                "搜索作品 / 作者 / 标签",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
 
-                            val visibleSections = if (activeChip == "all") orderedSections else orderedSections.filter { it.key == activeChip }
-                            visibleSections.forEach { sec ->
-                                item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }, key = "head_${sec.key}") {
-                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                        Box(Modifier.weight(1f)) {
-                                            SectionHeader(
-                                                title = sec.title,
-                                                action = "查看更多",
-                                                onAction = { onOpenSection(sec) },
-                                            )
-                                        }
-                                        TextButton(
-                                            onClick = {
-                                                val cur = rotationMap[sec.key] ?: 0
-                                                rotationMap = rotationMap + (sec.key to (cur + 1))
-                                            },
-                                        ) {
-                                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text("换一批", style = MaterialTheme.typography.labelLarge)
-                                        }
-                                    }
-                                }
-                                val shift = rotationMap[sec.key] ?: 0
-                                val rotated = if (sec.items.size <= 6) sec.items else {
-                                    val off = (shift * 5) % sec.items.size
-                                    (sec.items.drop(off) + sec.items.take(off))
-                                }
-                                val isRank = sec.key.startsWith("mv-") || sec.key.startsWith("tf-")
-                                items(rotated.take(6), key = { "${sec.key}_${it.id}" }) { a ->
-                                    AlbumCard(
-                                        album = a,
-                                        onClick = { onOpenAlbum(a) },
-                                        rankBadge = if (isRank) null else null,
+                // 2. 继续阅读主卡
+                item(key = "hero_continue") {
+                    ContinueReadingCard(
+                        favorites = library.favorites,
+                        history = library.history,
+                        onOpenAlbum = onOpenAlbum,
+                        onRead = onRead,
+                        onDiscover = onOpenSearch,
+                    )
+                }
+
+                // 3. 榜单分段 FilterChips + 管理按钮
+                item(key = "module_chips") {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        items(visibleKeys, key = { "chip_$it" }) { k ->
+                            FilterChip(
+                                selected = selectedKey == k,
+                                onClick = { selectedKey = k },
+                                label = { Text(HOME_LABELS[k] ?: k) },
+                            )
+                        }
+                        item(key = "manage_chip") {
+                            Surface(
+                                onClick = { showModuleEditor = true },
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.height(32.dp).width(44.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Default.Tune,
+                                        contentDescription = "管理首页模块",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
                                     )
                                 }
-                            }
-                            item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }, key = "end") {
-                                Text(
-                                    "仅展示各榜单前 6 部，点「查看更多」浏览完整榜单",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                )
                             }
                         }
                     }
                 }
+
+                // 4. 当前选中榜单：完整三列网格（分批渐进展示，单榜失败原地重试）
+                val currentSec = sections.firstOrNull { it.key == selectedKey }
+                item(key = "active_head_$selectedKey") {
+                    SectionActionRow(
+                        title = HOME_LABELS[selectedKey] ?: (currentSec?.title ?: ""),
+                        onMore = {
+                            if (currentSec != null) onOpenSection(currentSec)
+                            else onOpenSection(HomeSection(HOME_LABELS[selectedKey] ?: "", emptyList(), selectedKey))
+                        },
+                    )
+                }
+
+                when {
+                    currentSec != null -> {
+                        val rows = currentSec.items.take(12).chunked(3)
+                        items(rows.size, key = { "active_row_${selectedKey}_$it" }) { rIdx ->
+                            GridRowOfThree(
+                                items = rows[rIdx],
+                                rankOffset = if (selectedKey.startsWith("mv-") || selectedKey.startsWith("tf-")) rIdx * 3 else null,
+                                onOpenAlbum = onOpenAlbum,
+                            )
+                        }
+                    }
+                    selectedKey in st.pendingKeys -> {
+                        item(key = "pending_$selectedKey") {
+                            Column {
+                                SkeletonGrid(rows = 2, columns = 3)
+                                Text(
+                                    "正在加载「${HOME_LABELS[selectedKey]}」，其它榜单好了会先显示",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+                        }
+                    }
+                    else -> {
+                        item(key = "failed_$selectedKey") {
+                            FailedModuleCard(
+                                title = HOME_LABELS[selectedKey] ?: selectedKey,
+                                onRetry = { vm.retrySection(selectedKey) },
+                                onOpenWeb = onOpenWeb,
+                            )
+                        }
+                    }
+                }
+
+                // 5. 其它已加载榜单横向速览（顺手发现，不占长屏）
+                val otherSections = visibleKeys
+                    .filter { it != selectedKey }
+                    .mapNotNull { k -> sections.firstOrNull { it.key == k } }
+                if (otherSections.isNotEmpty()) {
+                    item(key = "more_browse_title") {
+                        Text(
+                            "其它榜单速览",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp),
+                        )
+                    }
+                    otherSections.forEach { sec ->
+                        item(key = "mini_head_${sec.key}") {
+                            SectionActionRow(
+                                title = sec.title,
+                                onMore = { onOpenSection(sec) },
+                                compact = true,
+                            )
+                        }
+                        item(key = "mini_row_${sec.key}") {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                items(sec.items.take(10), key = { "${sec.key}_${it.id}" }) { a ->
+                                    AlbumCardSmall(album = a, onClick = { onOpenAlbum(a) })
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 6. 全部请求结束但仍为空 → 给全局重试入口
+                if (sections.isEmpty() && st.pendingKeys.isEmpty()) {
+                    item(key = "global_empty") {
+                        Column(
+                            Modifier.fillMaxWidth().padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Button(onClick = { vm.load(force = true) }) { Text("全部重新加载") }
+                            Spacer(Modifier.height(8.dp))
+                            TextButton(onClick = onOpenWeb) { Text("打开网页完成站点验证") }
+                        }
+                    }
+                }
             }
-        }
     }
 
     if (showModuleEditor) {
@@ -289,24 +364,28 @@ fun HomeScreen(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ) {
             Column(
-                Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp),
             ) {
                 Text("管理首页模块", style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.height(8.dp))
-                Text("开关控制模块显示，上下移动调整顺序", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(6.dp))
+                Text("开关控制榜单是否出现在顶部切换栏，上下移动调整顺序。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(14.dp))
-                val order = remember(homeLayoutTick) { localStore.homeSectionOrder() }
-                val labels = mapOf("latest" to "最近更新", "mv-t" to "日排行", "mv-w" to "周排行", "mv-m" to "月排行", "tf-a" to "最多喜欢", "mv-a" to "最多观看")
+                val curOrder = remember(homeLayoutTick) { (localStore.homeSectionOrder() + HOME_LABELS.keys).distinct().filter { it in HOME_LABELS.keys } }
                 Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
                     Column {
-                        order.forEachIndexed { i, k ->
-                            val hidden = localStore.homeHiddenSections().contains(k)
+                        curOrder.forEachIndexed { i, k ->
+                            val isHidden = localStore.homeHiddenSections().contains(k)
                             Row(
                                 Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Switch(
-                                    checked = !hidden,
+                                    checked = !isHidden,
                                     onCheckedChange = { on ->
                                         val cur = localStore.homeHiddenSections().toMutableSet()
                                         if (on) cur.remove(k) else cur.add(k)
@@ -314,9 +393,9 @@ fun HomeScreen(
                                         homeLayoutTick++
                                     },
                                 )
-                                Text(labels[k] ?: k, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f).padding(start = 12.dp))
+                                Text(HOME_LABELS[k] ?: k, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f).padding(start = 12.dp))
                                 TextButton(onClick = { localStore.moveHomeSection(k, true); homeLayoutTick++ }, enabled = i > 0) { Text("上移") }
-                                TextButton(onClick = { localStore.moveHomeSection(k, false); homeLayoutTick++ }, enabled = i < order.lastIndex) { Text("下移") }
+                                TextButton(onClick = { localStore.moveHomeSection(k, false); homeLayoutTick++ }, enabled = i < curOrder.lastIndex) { Text("下移") }
                             }
                         }
                     }
@@ -329,48 +408,121 @@ fun HomeScreen(
 }
 
 @Composable
-private fun ContinueReadingHero(
+private fun SectionActionRow(
+    title: String,
+    onMore: () -> Unit,
+    compact: Boolean = false,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = if (compact) 8.dp else 6.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            title,
+            style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(
+            onClick = onMore,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+        ) {
+            Text("查看全部", style = MaterialTheme.typography.labelLarge)
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+@Composable
+private fun GridRowOfThree(
+    items: List<Album>,
+    rankOffset: Int?,
+    onOpenAlbum: (Album) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        for (col in 0 until 3) {
+            val a = items.getOrNull(col)
+            if (a != null) {
+                val rank = rankOffset?.let { it + col + 1 }
+                Box(Modifier.weight(1f)) {
+                    AlbumCard(album = a, onClick = { onOpenAlbum(a) }, rankBadge = if (rank != null) "#$rank" else null)
+                }
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun FailedModuleCard(
+    title: String,
+    onRetry: () -> Unit,
+    onOpenWeb: () -> Unit,
+) {
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text("「$title」暂时没有加载出来", style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(6.dp))
+            Text("可能是当前线路响应慢或站点要求人机验证。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(onClick = onOpenWeb) { Text("网页验证") }
+                Button(onClick = onRetry) {
+                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("重试")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContinueReadingCard(
     favorites: List<Album>,
     history: List<Album>,
     onOpenAlbum: (Album) -> Unit,
     onRead: ((chapterId: String, chapterName: String, albumId: String, albumTitle: String) -> Unit)?,
+    onDiscover: () -> Unit,
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val store = remember { LocalStore(ctx) }
-    val allProgress = remember(libraryRevision(history)) { store.allProgress() }
-    // 最近一条有阅读进度的记录优先；否则取历史第一条
-    val candidate = remember(history, allProgress, favorites) {
-        history.firstOrNull { allProgress.containsKey(it.id) }
-            ?: history.firstOrNull()
-            ?: favorites.firstOrNull()
-    }
-    val prog = candidate?.let { allProgress[it.id] } ?: candidate?.let { store.progress(it.id) }
+    val candidate = remember(history, favorites) { history.firstOrNull() ?: favorites.firstOrNull() }
+    if (candidate == null) return
+
+    val prog = remember(candidate.id, history) { store.progress(candidate.id) }
 
     Card(
-        onClick = { candidate?.let(onOpenAlbum) },
-        enabled = candidate != null,
+        onClick = { onOpenAlbum(candidate) },
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
         ),
         shape = MaterialTheme.shapes.large,
-        modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(14.dp),
+            Modifier.fillMaxWidth().padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Surface(
-                shape = MaterialTheme.shapes.medium,
+                shape = MaterialTheme.shapes.small,
                 color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                modifier = Modifier.width(60.dp),
+                modifier = Modifier.size(width = 58.dp, height = 78.dp),
             ) {
-                androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().height(80.dp)) {
-                    io.github.starchaser.jmclient.ui.component.JmCover(
-                        url = candidate?.cover,
-                        contentDescription = candidate?.title,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                Box(Modifier.fillMaxSize()) {
+                    JmCover(url = candidate.cover, contentDescription = candidate.title, modifier = Modifier.fillMaxSize())
                 }
             }
             Spacer(Modifier.width(12.dp))
@@ -378,48 +530,34 @@ private fun ContinueReadingHero(
                 Text("继续阅读", style = MaterialTheme.typography.labelMedium)
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    candidate?.title ?: "去发现想看的作品",
+                    candidate.title,
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                Spacer(Modifier.height(2.dp))
                 Text(
-                    when {
-                        prog != null -> "${prog.second.ifBlank { "上次读到" }} · 第 ${prog.third + 1} 页"
-                        candidate != null -> "点击进入详情开始阅读"
-                        else -> "搜索或到分类里挑选作品"
-                    },
+                    if (prog != null) "${prog.second.ifBlank { "上次阅读" }} · 第 ${prog.third + 1} 页" else "未读完 · 点击查看章节",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (prog != null && prog.third > 0) {
-                    Spacer(Modifier.height(8.dp))
-                    LinearProgressIndicator(
-                        progress = { 0.35f },
-                        modifier = Modifier.fillMaxWidth(),
-                        color = MaterialTheme.colorScheme.primary,
-                        trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
-                    )
-                }
             }
             Spacer(Modifier.width(10.dp))
-            Button(
+            Surface(
                 onClick = {
-                    if (candidate == null) return@Button
                     if (prog != null && onRead != null) onRead(prog.first, prog.second, candidate.id, candidate.title)
                     else onOpenAlbum(candidate)
                 },
-                enabled = candidate != null,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(48.dp),
             ) {
-                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("阅读", style = MaterialTheme.typography.labelLarge)
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.PlayArrow, contentDescription = "继续阅读", modifier = Modifier.size(24.dp))
+                }
             }
         }
     }
 }
-
-private fun libraryRevision(h: List<Album>): Int = h.size

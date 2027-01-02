@@ -136,10 +136,6 @@ fun SettingsScreen(
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                SwitchRow("动态取色（Material You）", "Android 12+ 使用系统壁纸生成的配色方案", dynamic) {
-                    dynamic = it; store.dynamicColor = it; onThemeChanged()
-                }
-                HorizontalDivider(Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outlineVariant)
                 SwitchRow("减少动画", "关闭弹簧与转场动效，保留快速反馈", store.reduceMotion) {
                     store.reduceMotion = it
                     onThemeChanged()

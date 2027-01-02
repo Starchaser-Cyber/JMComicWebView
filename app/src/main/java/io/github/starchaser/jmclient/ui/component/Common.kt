@@ -462,5 +462,4 @@ fun InfoNoteBox(text: String, modifier: Modifier = Modifier) {
 fun accentInkColor(): Color = LocalStatusColors.current.accentInk
 
 @Composable
-private fun Modifier.io_sharedCoverModifier(albumId: String): Modifier =
-    io.github.starchaser.jmclient.ui.motion.albumCoverSharedElementOrSelf(this, albumId)
+private fun Modifier.io_sharedCoverModifier(albumId: String): Modifier = this

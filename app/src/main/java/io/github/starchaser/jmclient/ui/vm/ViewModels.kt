@@ -12,6 +12,7 @@ import io.github.starchaser.jmclient.data.model.SearchResult
 import io.github.starchaser.jmclient.data.repo.JmRepository
 import io.github.starchaser.jmclient.data.repo.RepoException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -48,9 +49,15 @@ object PageCache {
     private val category = LinkedHashMap<String, CategorySnapshot>()
     private val lock = Any()
 
-    fun homeGet(key: String): List<HomeSection>? = synchronized(lock) { home[key] }
-    fun homeClear() = synchronized(lock) { home.clear() }
-    fun homePut(key: String, v: List<HomeSection>) = synchronized(lock) { home[key] = v }
+    private val homeTs = HashMap<String, Long>()
+    private const val HOME_TTL_MS = 5 * 60 * 1000L
+    fun homeGet(key: String): List<HomeSection>? = synchronized(lock) {
+        val ts = homeTs[key] ?: 0L
+        if (System.currentTimeMillis() - ts > HOME_TTL_MS) return null
+        home[key]
+    }
+    fun homeClear() = synchronized(lock) { home.clear(); homeTs.clear() }
+    fun homePut(key: String, v: List<HomeSection>) = synchronized(lock) { home[key] = v; homeTs[key] = System.currentTimeMillis() }
 
     fun albumGet(id: String): AlbumDetail? = synchronized(lock) { album[id] }
     fun albumPut(id: String, v: AlbumDetail) = synchronized(lock) { album[id] = v }
@@ -85,11 +92,14 @@ object PageCache {
     }
 }
 
-/** 首页状态 */
+/** 首页状态：各分组独立到达、独立可重试，绝不让一个慢分组拖住整屏 */
 data class HomeState(
     val sections: List<HomeSection> = emptyList(),
+    /** 仍在加载中的分组 key */
+    val pendingKeys: Set<String> = setOf("latest", "mv-t", "mv-w", "mv-m", "tf-a", "mv-a"),
+    /** 彻底失败的分组 key（可单独点重试） */
+    val failedKeys: Set<String> = emptySet(),
     val loading: Boolean = true,
-    /** 已有内容时的刷新：不清空列表，只在顶部转圈 */
     val refreshing: Boolean = false,
     val error: AppError? = null,
 )
@@ -100,39 +110,91 @@ class HomeViewModel(private val repo: JmRepository) : ViewModel() {
     val state: StateFlow<HomeState> = _state.asStateFlow()
 
     private var job: Job? = null
+    private val sectionJobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
 
     init { load(force = false) }
 
-    /** @param force true=清缓存重拉；false=有缓存就直接用 */
+    /** @param force true=清缓存重拉；false=有缓存（5 分钟内）就直接用并在后台静默更新 */
     fun load(force: Boolean) {
         job?.cancel()
-        if (!force) {
-            PageCache.homeGet("home")?.let { cached ->
-                _state.value = HomeState(sections = cached, loading = false)
-                return
-            }
+        val cached = PageCache.homeGet("home")
+        val disk = if (!force && cached == null) io.github.starchaser.jmclient.data.repo.CatalogRepo::class.let { loadHomeSnapshotImpl() } else emptyList()
+        val baseSections = when {
+            cached != null && cached.isNotEmpty() -> cached
+            disk.isNotEmpty() -> disk
+            else -> emptyList()
+        }
+        if (!force && baseSections.isNotEmpty()) {
+            _state.value = HomeState(
+                sections = baseSections,
+                pendingKeys = if (cached != null && cached.isNotEmpty()) emptySet() else baseSections.map { it.key }.toSet(),
+                failedKeys = emptySet(),
+                loading = false,
+                refreshing = cached != null && cached.isNotEmpty(),
+            )
+            if (cached != null && cached.isNotEmpty()) return
+            // 有磁盘快照：立即显示快照，同时后台并发拉新
         }
         val hasContent = _state.value.sections.isNotEmpty()
+        val allKeys = io.github.starchaser.jmclient.data.repo.CatalogRepo.HOME_KEYS.toSet()
+        if (force) {
+            PageCache.homeClear()
+            sectionJobs.values.forEach { it.cancel() }
+            sectionJobs.clear()
+            _state.update { it.copy(pendingKeys = allKeys, failedKeys = emptySet()) }
+        } else {
+            val loaded = _state.value.sections.map { it.key }.toSet()
+            _state.update { it.copy(pendingKeys = allKeys - loaded, failedKeys = emptySet()) }
+        }
+        _state.update { it.copy(loading = !hasContent, refreshing = hasContent, error = null) }
+
         job = viewModelScope.launch {
-            _state.update { it.copy(loading = !hasContent, refreshing = hasContent, error = null) }
-            try {
-                // force=true 时同时绕过内存首页缓存与磁盘页缓存，确保下拉刷到最新榜单
-                if (force) PageCache.homeClear()
-                val r = repo.home(force)
-                PageCache.homePut("home", r)
-                PageCache.trimIfNeeded()
-                _state.value = HomeState(
-                    sections = r,
-                    loading = false,
-                    error = if (r.isEmpty()) AppError.Parse("首页") else null,
-                )
-            } catch (e: RepoException) {
-                _state.update { it.copy(loading = false, refreshing = false, error = e.error) }
-            } catch (e: Exception) {
-                _state.update {
-                    it.copy(loading = false, refreshing = false, error = AppError.Unknown(e.message))
-                }
+            coroutineScope {
+                allKeys.forEach { key -> launch { loadOne(key, force) } }
             }
+            _state.update { st ->
+                st.copy(
+                    loading = false,
+                    refreshing = false,
+                    pendingKeys = emptySet(),
+                    error = if (st.sections.isEmpty() && st.failedKeys.isNotEmpty()) AppError.Offline() else null,
+                )
+            }
+        }
+    }
+
+    fun retrySection(key: String) {
+        if (sectionJobs[key]?.isActive == true) return
+        sectionJobs[key] = viewModelScope.launch {
+            _state.update { it.copy(pendingKeys = it.pendingKeys + key, failedKeys = it.failedKeys - key, error = if (it.sections.isEmpty()) null else it.error) }
+            loadOne(key, force = true)
+            _state.update { st ->
+                st.copy(
+                    loading = st.sections.isEmpty() && st.pendingKeys.isNotEmpty(),
+                    error = if (st.sections.isEmpty() && st.pendingKeys.isEmpty() && st.failedKeys.isNotEmpty()) AppError.Offline() else null,
+                )
+            }
+        }
+    }
+
+    private suspend fun loadOne(key: String, force: Boolean) {
+        try {
+            val sec = repo.homeSection(key, force)
+            if (sec != null) {
+                _state.update { st ->
+                    val merged = (st.sections.filter { it.key != key } + sec)
+                        .sortedBy { io.github.starchaser.jmclient.data.repo.CatalogRepo.HOME_KEYS.indexOf(it.key).let { i -> if (i < 0) 99 else i } }
+                    PageCache.homePut("home", merged)
+                    runCatching { saveHomeSnapshotImpl(merged) }
+                    st.copy(sections = merged, pendingKeys = st.pendingKeys - key, failedKeys = st.failedKeys - key, loading = false, error = null)
+                }
+            } else {
+                _state.update { st -> st.copy(pendingKeys = st.pendingKeys - key, failedKeys = st.failedKeys + key) }
+            }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            _state.update { st -> st.copy(pendingKeys = st.pendingKeys - key, failedKeys = st.failedKeys + key) }
         }
     }
 }
@@ -328,3 +390,12 @@ fun listVm(
     cacheKey: String,
     fetcher: suspend (Int) -> SearchResult,
 ): ListViewModel = ListViewModel(repo, cacheKey, fetcher)
+
+
+private fun loadHomeSnapshotImpl(): List<HomeSection> = repoHttpHolder.loadHomeDiskSnapshot()
+
+private fun saveHomeSnapshotImpl(sections: List<HomeSection>) {
+    Thread { repoHttpHolder.saveHomeDiskSnapshot(sections) }.start()
+}
+
+private val repoHttpHolder by lazy { io.github.starchaser.jmclient.data.repo.CatalogRepo(io.github.starchaser.jmclient.data.net.SiteHttp()) }

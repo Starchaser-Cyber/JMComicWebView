@@ -521,8 +521,12 @@ fun ReaderScreen(
                                 zoomResetTick++
                                 seekJob = scope.launch {
                                     try {
-                                        if (readerMode == 1) listState.animateScrollToItem(target)
-                                        else pagerState.animateScrollToPage(target)
+                                        val delta = kotlin.math.abs(target - currentPage)
+                                        if (readerMode == 1) {
+                                            if (delta <= 8) listState.animateScrollToItem(target) else listState.scrollToItem(target)
+                                        } else {
+                                            if (delta <= 2) pagerState.animateScrollToPage(target) else pagerState.scrollToPage(target)
+                                        }
                                     } finally {
                                         if (dragGen == gen) dragging = false
                                     }

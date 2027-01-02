@@ -13,6 +13,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.Icons
@@ -237,33 +239,48 @@ private fun AppRoot(
         io.github.starchaser.jmclient.ui.component.PageStateCache.clearEntry(key)
     }
 
-    val reduceMotion = io.github.starchaser.jmclient.ui.theme.LocalReduceMotion.current
+    val reduceMotion = io.github.starchaser.jmclient.ui.theme.LocalReduceMotion.current ||
+        io.github.starchaser.jmclient.ui.theme.isSystemReduceMotion(appCtx)
+
+
     Box(Modifier.fillMaxSize()) {
-        androidx.compose.animation.SharedTransitionLayout(Modifier.fillMaxSize()) {
-            val sharedScope: androidx.compose.animation.SharedTransitionScope = this
-            androidx.compose.animation.AnimatedContent(
-                targetState = current,
-                transitionSpec = {
-                    val fromTab = initialState is Route.Home || initialState is Route.Category || initialState is Route.Search || initialState is Route.Shelf || initialState is Route.Me
-                    val toTab = targetState is Route.Home || targetState is Route.Category || targetState is Route.Search || targetState is Route.Shelf || targetState is Route.Me
-                    if (reduceMotion || (fromTab && toTab)) {
-                        fadeIn(animationSpec = tween(120)) togetherWith fadeOut(animationSpec = tween(100))
-                    } else {
-                        (fadeIn(animationSpec = spring(dampingRatio = 0.86f, stiffness = 340f)) + scaleIn(animationSpec = spring(dampingRatio = 0.86f, stiffness = 340f), initialScale = 0.985f)) togetherWith fadeOut(animationSpec = tween(120))
-                    }
-                },
-                label = "routeTransition",
-            ) { targetRoute ->
-                val branchKey = nav.keyForRoute(targetRoute)
-                val isActiveBranch = (targetRoute == current)
-                io.github.starchaser.jmclient.ui.motion.SharedMotionProvider(
-                    sharedScope = if (isActiveBranch) sharedScope else null,
-                    animScope = this@AnimatedContent,
+        androidx.compose.animation.AnimatedContent(
+            targetState = current,
+            transitionSpec = {
+                val initialTab = initialState is Route.Home || initialState is Route.Category || initialState is Route.Search || initialState is Route.Shelf || initialState is Route.Me
+                val targetTab = targetState is Route.Home || targetState is Route.Category || targetState is Route.Search || targetState is Route.Shelf || targetState is Route.Me
+                when {
+                    // 开启减少动画（应用内或系统动画缩放为 0）：仅极短淡入淡出，无位移
+                    reduceMotion ->
+                        fadeIn(animationSpec = tween(90, easing = io.github.starchaser.jmclient.ui.theme.MotionTokens.EasingDecelerate)) togetherWith
+                            fadeOut(animationSpec = tween(80, easing = io.github.starchaser.jmclient.ui.theme.MotionTokens.EasingStandard))
+
+                    // Tab 切换：先淡出后淡入（fade-through），避免两页半透明文字叠出重影
+                    initialTab && targetTab ->
+                        fadeIn(animationSpec = tween(150, delayMillis = 70, easing = io.github.starchaser.jmclient.ui.theme.MotionTokens.EasingDecelerate)) togetherWith
+                            fadeOut(animationSpec = tween(70, easing = io.github.starchaser.jmclient.ui.theme.MotionTokens.EasingAccelerate))
+
+                    // 进入子页：新页自右侧 1/3 屏宽滑入 + 淡入，旧页轻退；pop 自动反向（M3 前进/后退同向可预期）
+                    else ->
+                        (fadeIn(animationSpec = io.github.starchaser.jmclient.ui.theme.MotionTokens.enterTween(200)) +
+                            slideInHorizontally(
+                                animationSpec = io.github.starchaser.jmclient.ui.theme.MotionTokens.enterTween(200),
+                                initialOffsetX = { it / 3 },
+                            )) togetherWith
+                            (fadeOut(animationSpec = io.github.starchaser.jmclient.ui.theme.MotionTokens.exitTween(130)) +
+                                slideOutHorizontally(
+                                    animationSpec = io.github.starchaser.jmclient.ui.theme.MotionTokens.exitTween(130),
+                                    targetOffsetX = { -it / 4 },
+                                ))
+                }
+            },
+            label = "routeTransition",
+        ) { targetRoute ->
+            val branchKey = nav.keyForRoute(targetRoute)
+            stateHolder.SaveableStateProvider(branchKey) {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    io.github.starchaser.jmclient.ui.component.LocalPageEntryKey provides branchKey,
                 ) {
-                    stateHolder.SaveableStateProvider(branchKey) {
-                        androidx.compose.runtime.CompositionLocalProvider(
-                            io.github.starchaser.jmclient.ui.component.LocalPageEntryKey provides branchKey,
-                        ) {
                         when (val r = targetRoute) {
             is Route.Detail -> DetailScreen(
                 albumId = r.albumId,
@@ -501,12 +518,9 @@ private fun AppRoot(
             }
         }
 
+                }
+            }
         }
-        }
-        }
-        }
-        }
-
         // 更新/推广弹窗浮在主内容之上
         when (val s = popup.state) {
             is PopupManager.State.UpdatePrompt -> UpdateDialog(

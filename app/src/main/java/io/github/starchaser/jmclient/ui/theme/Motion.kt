@@ -1,86 +1,58 @@
 package io.github.starchaser.jmclient.ui.theme
 
-import androidx.compose.animation.core.Spring
+import android.content.Context
+import android.provider.Settings
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * 全局动效基础设施（27.1 视觉物理系统）。
+ * Material 3 标准动效 token（时长 + 缓动）。
  *
- * 统一弹簧参数，禁止页面散落写死 tween 时长；支持「减少动画」全局降级。
+ * 原则：
+ *  - 页面转场一律用短促 decelerate / accelerate 曲线，不用带弹跳的弹簧做整页缩放（会晕、会重影）；
+ *  - 退场比进场更快更轻（约 70% 时长）；
+ *  - 弹簧只保留给极小的局部形变（高度收敛），阻尼接近 1，无过冲。
  */
 object MotionTokens {
-    /** 按压回弹：阻尼 0.72、刚度 420（像橡皮筋轻弹回原位） */
-    val PressSpring: SpringSpec<Float> = spring(dampingRatio = 0.72f, stiffness = 420f)
-    /** 选择器滑块/分段弹簧：带轻微过冲 */
-    val SelectionSpring: SpringSpec<Float> = spring(dampingRatio = 0.72f, stiffness = 260f)
-    /** 共享元素飞行弹簧：稳而不弹飞 */
-    val SharedFlightSpring: SpringSpec<Float> = spring(dampingRatio = 0.86f, stiffness = 340f)
-    /** 图标/收藏弹性缩放 */
-    val PopSpring: SpringSpec<Float> = spring(dampingRatio = 0.52f, stiffness = 520f)
-    /** 高度平滑过渡（阅读器占位图高度过渡用） */
-    val HeightSpring: SpringSpec<Dp> = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 380f)
+    // 时长（ms）
+    const val DURATION_MICRO = 100
+    const val DURATION_SHORT = 150
+    const val DURATION_EXIT = 180
+    const val DURATION_MEDIUM = 260
+    const val DURATION_ENTER = 280
+
+    // 缓动（M3 standard / emphasized）
+    val EasingStandard: Easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+    val EasingDecelerate: Easing = CubicBezierEasing(0f, 0f, 0f, 1f)
+    val EasingAccelerate: Easing = CubicBezierEasing(0.3f, 0f, 1f, 1f)
+    val EasingEmphasizedDecelerate: Easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
+
+    // 兼容保留：无过冲的微小高度/局部形变弹簧
+    val PressSpring: SpringSpec<Float> = spring(dampingRatio = 1f, stiffness = 600f)
+    val HeightSpring: SpringSpec<Dp> = spring(dampingRatio = 1f, stiffness = 420f)
+
+    fun <T> enterTween(duration: Int = DURATION_ENTER) = tween<T>(durationMillis = duration, easing = EasingEmphasizedDecelerate)
+    fun <T> standardTween(duration: Int = DURATION_MEDIUM) = tween<T>(durationMillis = duration, easing = EasingStandard)
+    fun <T> exitTween(duration: Int = DURATION_EXIT) = tween<T>(durationMillis = duration, easing = EasingAccelerate)
 }
 
 /** 「减少动画」状态由 MainActivity 通过 CompositionLocalProvider 下发 */
-val LocalReduceMotion = staticCompositionLocalOf { false }
+val LocalReduceMotion = androidx.compose.runtime.staticCompositionLocalOf { false }
 
 @Composable
 fun rememberReduceMotion(): Boolean = LocalReduceMotion.current
 
-/** 触觉分级：只用在确认和重要动作，绝不每滑一下都震 */
-object Haptics {
-    val Tick: HapticFeedbackType = HapticFeedbackType.KeyboardTap       // 轻触（切换/开关）
-    val Confirm: HapticFeedbackType = HapticFeedbackType.LongPress      // 中等确认（收藏/长按保存）
-    val Boundary: HapticFeedbackType = HapticFeedbackType.LongPress     // 边界提醒
-}
-
-/**
- * 弹簧按压反馈 Modifier：按下缩到 0.96，松手弹簧回弹，附带轻触震动。
- * reduceMotion 开启时禁用缩放，仅保留透明淡入。
- */
-fun Modifier.pressSpring(
-    pressedScale: Float = 0.96f,
-    enabled: Boolean = true,
-    haptic: Boolean = true,
-): Modifier = composed {
-    val reduceMotion = LocalReduceMotion.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val haptics = LocalHapticFeedback.current
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed && !reduceMotion && enabled) pressedScale else 1f,
-        animationSpec = MotionTokens.PressSpring,
-        label = "pressScale",
-    )
-    this
-        .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-        }
-        .clickable(
-            interactionSource = interactionSource,
-            indication = null,
-            enabled = enabled,
-            onClick = {
-                if (haptic) haptics.performHapticFeedback(HapticFeedbackType.KeyboardTap)
-            },
-        )
+/** 读取系统「移除动画」设置（开发者选项里 Animator duration scale = 0） */
+fun isSystemReduceMotion(context: Context): Boolean {
+    return try {
+        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    } catch (_: Throwable) {
+        false
+    }
 }

@@ -125,9 +125,36 @@ object JmHttp {
                 }
             }
         }
+        savedMirror()?.let { saved -> activeMirror = saved }
     }
 
     fun client(): OkHttpClient = client ?: error("JmHttp 未初始化")
+
+    @Volatile private var htmlClientRef: OkHttpClient? = null
+
+    /** HTML 页面专用客户端：7 秒连接、10 秒读取、14 秒整请求上限，快速失败切镜像，不拖累首屏 */
+    fun htmlClient(): OkHttpClient {
+        htmlClientRef?.let { return it }
+        val c = client().newBuilder()
+            .connectTimeout(7, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .callTimeout(14, TimeUnit.SECONDS)
+            .build()
+        htmlClientRef = c
+        return c
+    }
+
+    fun savedMirror(): String? {
+        val ctx = appContext ?: return null
+        return runCatching { ctx.getSharedPreferences("jm_net", Context.MODE_PRIVATE).getString("active_mirror", null) }.getOrNull()
+            ?.takeIf { it.startsWith("https://") }
+    }
+
+    fun persistMirror(base: String) {
+        val ctx = appContext ?: return
+        activeMirror = base
+        runCatching { ctx.getSharedPreferences("jm_net", Context.MODE_PRIVATE).edit().putString("active_mirror", base).apply() }
+    }
 
     fun clearCookies() = cookieJar?.clear()
 

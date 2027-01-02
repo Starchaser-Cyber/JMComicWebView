@@ -40,17 +40,25 @@ class CatalogRepo(private val http: SiteHttp) {
      */
     suspend fun home(force: Boolean = false): List<HomeSection> = guard {
         coroutineScope {
-            // 榜单/最近更新都是时效数据，不走永久页缓存（CACHE_ON 在同一进程内永不过期，
-            // 会把「月初第一天的 1 本月榜」一直钉在首页和「查看更多」里）。
-            // 同时「最近更新」直接拉 o=mr 列表页，比首页 HTML 更全且带分页。
-            val latest = async { fetchSection("最近更新", "latest") { fetchDocFresh(Endpoints.albums("mr", "a", 1), 24) } }
-            val day = async { fetchSection("日排行", "mv-t") { fetchRankPage("mv", "t", 1).albums } }
-            val week = async { fetchSection("周排行", "mv-w") { fetchDocFresh(Endpoints.albums("mv", "w", 1), 24) } }
-            val month = async { fetchSection("月排行", "mv-m") { fetchRankPage("mv", "m", 1).albums } }
-            val likes = async { fetchSection("最多喜欢", "tf-a") { fetchDocFresh(Endpoints.albums("tf", "a", 1), 24) } }
-            val views = async { fetchSection("最多观看", "mv-a") { fetchDocFresh(Endpoints.albums("mv", "a", 1), 24) } }
-            listOfNotNull(latest.await(), day.await(), week.await(), month.await(), likes.await(), views.await())
+            val deferred = HOME_KEYS.map { k -> async { homeSection(k, force) } }
+            deferred.mapNotNull { it.await() }
         }
+    }
+
+    /**
+     * 单独拉取首页某一个分组（供首页渐进式加载：哪个先回来就先显示哪个，绝不让整屏骨架等全部）。
+     * 内部带 18 秒硬超时 + 最多 2 次尝试（每次请求内部已经会在 7 秒级失败后自动切换镜像）。
+     */
+    suspend fun homeSection(key: String, force: Boolean = false): HomeSection? {
+        val (title, fetcher) = when (key) {
+            "latest" -> "最近更新" to suspend { fetchDocFresh(Endpoints.albums("mr", "a", 1), 24) }
+            "mv-t" -> "日排行" to suspend { fetchRankPage("mv", "t", 1).albums }
+            "mv-w" -> "周排行" to suspend { fetchDocFresh(Endpoints.albums("mv", "w", 1), 24) }
+            "mv-m" -> "月排行" to suspend { fetchRankPage("mv", "m", 1).albums }
+            "tf-a" -> "最多喜欢" to suspend { fetchDocFresh(Endpoints.albums("tf", "a", 1), 24) }
+            else -> "最多观看" to suspend { fetchDocFresh(Endpoints.albums("mv", "a", 1), 24) }
+        }
+        return fetchSection(title, key, fetcher)
     }
 
     private suspend fun fetchDocFresh(path: String, limit: Int): List<Album> =
@@ -58,9 +66,7 @@ class CatalogRepo(private val http: SiteHttp) {
 
     /**
      * 日/月榜在窗口初期（尤其每月 1 号、每天零点刚过）站内上榜作品本身就很少，
-     * 实测 t=m 全站只有 2 部、t=t 12 部（与排序方式无关，换 o=tf/tr/mp 也一样）。
-     * 此时按同排序并入更宽时间窗（周榜 → 总榜）补齐，保证列表可用，
-     * 并通过 [SearchResult.note] 告知用户，不伪装成原始榜单。
+     * 实测 t=m 全站只有 2 部、t=t 12 部。此时按同排序并入更宽时间窗（周榜 → 总榜）补齐并注明。
      */
     private suspend fun fetchRankPage(order: String, time: String, page: Int): SearchResult {
         val p = page.coerceAtLeast(1)
@@ -96,7 +102,7 @@ class CatalogRepo(private val http: SiteHttp) {
         return SearchResult(all.subList(from, to), totalPages, p.coerceAtMost(totalPages), note)
     }
 
-    /** 拉一个分组；失败重试一次仍失败返回 null（不影响其它分组） */
+    /** 拉一个分组；带 18s 硬超时，失败重试一次仍失败返回 null（不影响其它分组） */
     private suspend fun fetchSection(
         title: String,
         key: String,
@@ -104,14 +110,14 @@ class CatalogRepo(private val http: SiteHttp) {
     ): HomeSection? {
         repeat(2) { attempt ->
             val list = try {
-                fetch()
+                kotlinx.coroutines.withTimeoutOrNull(18_000L) { fetch() }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (_: Throwable) {
                 null
             }
             if (!list.isNullOrEmpty()) return HomeSection(title, list.take(24), key)
-            if (attempt == 0) kotlinx.coroutines.delay(600)
+            if (attempt == 0) kotlinx.coroutines.delay(300)
         }
         return null
     }
@@ -219,4 +225,61 @@ class CatalogRepo(private val http: SiteHttp) {
     // ---------- 工具 ----------
 
     private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
+
+
+    // ---------- 首页磁盘快照：冷启动秒出，不再对着骨架屏等网络 ----------
+    @kotlinx.serialization.Serializable
+    private data class SnapshotItem(
+        val id: String,
+        val title: String,
+        val cover: String? = null,
+        val cat: String? = null,
+        val ch: Int = 0,
+        val likes: Int = 0,
+    )
+
+    @kotlinx.serialization.Serializable
+    private data class SnapshotSection(
+        val key: String,
+        val title: String,
+        val items: List<SnapshotItem> = emptyList(),
+    )
+
+    private val snapshotJson = kotlinx.serialization.json.Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    fun saveHomeDiskSnapshot(sections: List<HomeSection>) {
+        if (sections.isEmpty()) return
+        io.github.starchaser.jmclient.data.net.JmHttp.appContext?.let { ctx ->
+            runCatching {
+                val snap = sections.map { sec ->
+                    SnapshotSection(
+                        key = sec.key,
+                        title = sec.title,
+                        items = sec.items.take(16).map { a -> SnapshotItem(a.id, a.title, a.cover, a.category, a.chapterCount, a.likes) },
+                    )
+                }
+                java.io.File(ctx.filesDir, "home_snapshot.json").writeText(snapshotJson.encodeToString(kotlinx.serialization.builtins.ListSerializer(SnapshotSection.serializer()), snap))
+            }
+        }
+    }
+
+    fun loadHomeDiskSnapshot(): List<HomeSection> {
+        val ctx = io.github.starchaser.jmclient.data.net.JmHttp.appContext ?: return emptyList()
+        return runCatching {
+            val f = java.io.File(ctx.filesDir, "home_snapshot.json")
+            if (!f.exists()) return emptyList()
+            val snap = snapshotJson.decodeFromString(kotlinx.serialization.builtins.ListSerializer(SnapshotSection.serializer()), f.readText())
+            snap.mapNotNull { sec ->
+                val items = sec.items.map { a -> Album(id = a.id, title = a.title, cover = a.cover, category = a.cat, chapterCount = a.ch, likes = a.likes) }
+                if (items.isEmpty()) null else HomeSection(sec.title, items, sec.key)
+            }.sortedBy { val i = HOME_KEYS.indexOf(it.key); if (i < 0) 99 else i }
+        }.getOrDefault(emptyList())
+    }
+
+    companion object {
+        val HOME_KEYS = listOf("latest", "mv-t", "mv-w", "mv-m", "tf-a", "mv-a")
+    }
 }

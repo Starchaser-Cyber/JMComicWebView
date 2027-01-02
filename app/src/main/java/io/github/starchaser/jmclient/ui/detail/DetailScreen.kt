@@ -246,7 +246,7 @@ private fun DetailContent(
                     url = album.cover,
                     contentDescription = album.title,
                     contentScale = ContentScale.Crop,
-                    modifier = io.github.starchaser.jmclient.ui.motion.albumCoverSharedElementOrSelf(Modifier.fillMaxSize(), album.id),
+                    modifier = Modifier.fillMaxSize(),
                 )
                 Box(
                     Modifier.fillMaxSize().background(

@@ -60,8 +60,8 @@ android {
         applicationId = "io.github.starchaser.jmclient"
         minSdk = 29
         targetSdk = 37
-        versionCode = 17
-        versionName = "27.1"
+        versionCode = 18
+        versionName = "27.2"
     }
 
     // 测试进程在 Windows 上启动失败（ClassNotFoundException: Files），

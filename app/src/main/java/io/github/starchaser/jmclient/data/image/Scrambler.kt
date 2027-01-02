@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.layout.ContentScale
 import io.github.starchaser.jmclient.data.net.JmHttp
@@ -565,18 +566,22 @@ fun JmAsyncImage(
                 androidx.compose.runtime.LaunchedEffect(url) { onError() }
             }
             val m = if (autoHeight) modifier.aspectRatio(placeholderAspect) else modifier
-            androidx.compose.foundation.layout.Box(m) {
+            androidx.compose.foundation.layout.Box(
+                m.background(androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHighest)
+            ) {
                 androidx.compose.material3.Text(
-                    "图片加载失败",
-                    style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
-                    color = androidx.compose.material3.MaterialTheme.colorScheme.error,
+                    "加载失败 · 点击重试",
+                    style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
+                    color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.align(androidx.compose.ui.Alignment.Center),
                 )
             }
         }
         else -> {
             val m = if (autoHeight) modifier.aspectRatio(placeholderAspect) else modifier
-            androidx.compose.foundation.layout.Box(m)
+            androidx.compose.foundation.layout.Box(
+                m.background(androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHighest)
+            )
         }
     }
 }

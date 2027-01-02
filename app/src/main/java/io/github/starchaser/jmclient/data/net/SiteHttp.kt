@@ -84,21 +84,12 @@ class SiteHttp {
         // path 允许是相对路径或完整 https URL；完整 URL 不拼接，只对非 onlyHost 走镜像候选
         val isAbsolute = path.startsWith("http://") || path.startsWith("https://")
         val effectiveCandidates = if (isAbsolute && onlyHost == null) listOf(activeMirror) else candidates
+        // 同一镜像失败不在原地死磕重试：立即换下一个镜像，把等待时间控制在数秒内
         for (base in effectiveCandidates) {
             val url = if (isAbsolute) path else base.trimEnd('/') + path
             try {
-                var resp: okhttp3.Response? = null
-                var attemptErr: Throwable? = null
-                for (attempt in 1..3) {
-                    try {
-                        resp = JmHttp.client().newCall(buildGet(url, base)).execute()
-                        break
-                    } catch (io: IOException) {
-                        attemptErr = io
-                        if (attempt < 3) kotlinx.coroutines.delay(600L * attempt)
-                    }
-                }
-                if (resp == null) throw (attemptErr ?: IOException("no response"))
+                val call = JmHttp.htmlClient().newCall(buildGet(url, base))
+                val resp: okhttp3.Response = call.execute()
                 resp.use { resp ->
                     if (resp.code == 403) throw CloudflareSignal()
                     if (!resp.isSuccessful) throw HttpSignal(resp.code)
@@ -186,6 +177,7 @@ class SiteHttp {
 
     private fun switchMirror(base: String) {
         activeMirror = base
+        runCatching { JmHttp.persistMirror(base) }
         // 图片请求的 Referer 要跟着走，否则换镜像后封面会 403
         JmHttp.activeMirror = base
     }

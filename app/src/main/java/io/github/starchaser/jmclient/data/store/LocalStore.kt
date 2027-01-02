@@ -370,9 +370,11 @@ class LocalStore(context: Context) {
         get() = sp.getBoolean(KEY_CAT_COLLAPSED, false)
         set(v) = sp.edit().putBoolean(KEY_CAT_COLLAPSED, v).apply()
 
+    /** 固定品牌琥珀主题，不随壁纸动态取色（避免偏蓝/偏绿丢失品牌识别） */
     var dynamicColor: Boolean
-        get() = sp.getBoolean(KEY_DYNAMIC, false)
-        set(v) = sp.edit().putBoolean(KEY_DYNAMIC, v).apply()
+        get() = false
+        @Suppress("UNUSED_PARAMETER")
+        set(v) {}
 
     var readerMode: Int // 0=左右翻页 1=上下连续长条（27.1 起默认）
         get() = sp.getInt(KEY_READER_MODE, 1)
