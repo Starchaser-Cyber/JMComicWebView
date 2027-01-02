@@ -1,22 +1,19 @@
 {
-  "versionCode": 18,
-  "versionName": "27.2",
-  "apkUrl": "https://github.com/Starchaser-Cyber/JMComicWebView/releases/download/v27.2/JMComic%2B-27.2-release.apk",
-  "sha256": "f660745b668b29a8d6d47ff26f2ffe3f940bc4f522982549414f91972eefa054",
+  "versionCode": 19,
+  "versionName": "27.3",
+  "apkUrl": "https://github.com/Starchaser-Cyber/JMComicWebView/releases/download/v27.3/JMComic%2B-27.3-release.apk",
+  "sha256": "0bd1a96fdb0a47de4fc7f348f4d43ad88f57a88dee56ad1f866f292e85a9253f",
   "changelog": [
-    "首页重做：顶部搜索栏、继续阅读、榜单独立切换、各模块并发加载互不等齐",
-    "新增首页本地快照，冷启动立即展示上次内容，后台静默更新",
-    "页面请求 7 秒超时快速切换镜像并记住最快线路，不再久等骨架屏",
-    "固定品牌琥珀主题，去掉动态取色避免蓝紫色串色",
-    "动效全面重做：M3 标准曲线、去掉飞行与重影，跳页不再长距离滚动",
-    "阅读器支持整块画布缩放与可选的双指点击保存"
+    "分类页筛选栏自动收展：上滑收起筛选胶囊与高级筛选栏，下滑自动展开",
+    "松手后按滑动方向平滑吸附到全开或全收，不卡半截",
+    "顶部标题栏与筛选入口常驻，切换筛选或下拉刷新自动展开"
   ],
   "announcement": {
-    "id": "ann_27_2_home_motion",
-    "title": "JMComic+ 27.2 已发布（首页与动效大改）",
-    "content": "27.2 重点解决了首页加载慢、骨架屏久挂和转场动画不好用的问题：\n\n• 首页重做：搜索栏前置、榜单一键切换，各模块独立加载\n• 秒开体验：自动保存首页快照，重启立即显示内容\n• 更快换线：7 秒超时自动切镜像并记忆最快线路\n• 固定琥珀金主题，不再随壁纸变蓝紫\n• 动画重做：M3 标准曲线，去掉封面飞行与重影\n\n直接在应用内更新，或到 GitHub Releases 下载覆盖安装。",
-    "link": "https://github.com/Starchaser-Cyber/JMComicWebView/releases/tag/v27.2",
-    "level": "important",
+    "id": "ann_27_3_filter_collapse",
+    "title": "JMComic+ 27.3 已发布：分类页筛选栏支持上滑收起、下滑展开",
+    "content": "27.3 已上线：在分类页上滑浏览作品时，筛选栏会自动收起腾出空间；手指下滑即可展开筛选。更新详情请查看 GitHub Release v27.3。",
+    "link": "https://github.com/Starchaser-Cyber/JMComicWebView/releases/tag/v27.3",
+    "level": "info",
     "minVersionCode": 0
   },
   "promo": {
